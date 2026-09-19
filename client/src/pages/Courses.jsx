@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 
+import {
+  ArrowRightIcon,
+  PencilIcon,
+  SearchIcon,
+} from "../components/Icons";
 import { generatePracticeSet, getStoredSubjects } from "../utils/vivaData";
 
 const colorMap = ["purple", "blue", "orange", "green", "pink", "indigo"];
@@ -8,6 +13,7 @@ function Courses() {
   const [subjects, setSubjects] = useState(() => getStoredSubjects());
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("All");
+  const [selectedSubjectId, setSelectedSubjectId] = useState(() => getStoredSubjects()[0]?.id ?? null);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [generator, setGenerator] = useState({
@@ -37,6 +43,11 @@ function Courses() {
       return matchesSearch && matchesFilter;
     });
   }, [subjects, search, filter]);
+
+  const selectedSubject = useMemo(
+    () => subjects.find((subject) => subject.id === selectedSubjectId) || subjects[0] || null,
+    [subjects, selectedSubjectId]
+  );
 
   const handleSubjectChange = (event) => {
     const { name, value } = event.target;
@@ -223,7 +234,7 @@ function Courses() {
 
       <section className="course-toolbar">
         <div className="page-search-box">
-          <span>⌕</span>
+          <span><SearchIcon size={15} /></span>
           <input
             type="text"
             placeholder="Search subjects..."
@@ -245,6 +256,37 @@ function Courses() {
         </div>
       </section>
 
+      {selectedSubject && (
+        <section className="dashboard-panel">
+          <div className="panel-heading">
+            <div>
+              <span className="panel-eyebrow">ACTIVE SUBJECT</span>
+              <h3>{selectedSubject.name}</h3>
+            </div>
+          </div>
+
+          <div className="stats-grid">
+            <div className="stat-card">
+              <span className="stat-label">Difficulty</span>
+              <strong className="stat-value">{selectedSubject.level}</strong>
+              <p>Preparation level</p>
+            </div>
+
+            <div className="stat-card">
+              <span className="stat-label">Focus</span>
+              <strong className="stat-value">{selectedSubject.name}</strong>
+              <p>Current study area</p>
+            </div>
+
+            <div className="stat-card">
+              <span className="stat-label">Description</span>
+              <strong className="stat-value">{selectedSubject.description}</strong>
+              <p>Subject overview</p>
+            </div>
+          </div>
+        </section>
+      )}
+
       <section className="courses-grid">
         {filteredSubjects.map((subject, index) => (
           <article className="course-card" key={subject.id}>
@@ -256,7 +298,7 @@ function Courses() {
                   onClick={() => openEditForm(subject)}
                   title="Edit subject"
                 >
-                  ✎
+                  <PencilIcon size={12} />
                 </button>
               </div>
 
@@ -282,6 +324,7 @@ function Courses() {
                 <button
                   className="course-continue-button"
                   onClick={() => {
+                    setSelectedSubjectId(subject.id);
                     const nextGenerator = {
                       subject: subject.name,
                       topic: subject.name,
@@ -300,7 +343,7 @@ function Courses() {
                   }}
                 >
                   Generate Questions
-                  <span>→</span>
+                  <span><ArrowRightIcon size={14} /></span>
                 </button>
 
                 <button
@@ -319,7 +362,7 @@ function Courses() {
 
       {filteredSubjects.length === 0 && (
         <div className="empty-state">
-          <div>⌕</div>
+          <div><SearchIcon size={18} /></div>
           <h3>No subjects found</h3>
           <p>Create a new subject and generate viva content.</p>
         </div>

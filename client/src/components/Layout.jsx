@@ -6,11 +6,32 @@ import {
   useNavigate,
 } from "react-router-dom";
 
-import { clearUserSession } from "../utils/session";
+import {
+  ArrowRightIcon,
+  AssistantIcon,
+  BellIcon,
+  BookOpenIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  CoursesIcon,
+  DashboardIcon,
+  DocumentsIcon,
+  LogoMark,
+  MoonIcon,
+  ProfileIcon,
+  QuizzesIcon,
+  SearchIcon,
+  SparkIcon,
+  SunIcon,
+  TasksIcon,
+  TrendingIcon,
+} from "./Icons";
+import { useAuth } from "../hooks/useAuth";
 
 function Layout() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { user, logout: signOut } = useAuth();
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [darkMode, setDarkMode] = useState(false);
@@ -18,12 +39,8 @@ function Layout() {
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
 
-  const userName =
-    localStorage.getItem("vivaMateUserName") || "Muhammad Farman";
-
-  const userEmail =
-    localStorage.getItem("vivaMateUserEmail") ||
-    "student@vivamate.ai";
+  const userName = user?.name || localStorage.getItem("vivaMateUserName") || "Muhammad Farman";
+  const userEmail = user?.email || localStorage.getItem("vivaMateUserEmail") || "student@vivamate.ai";
 
   const initials = userName
     .split(" ")
@@ -86,7 +103,7 @@ function Layout() {
 
     if (!shouldLogout) return;
 
-    clearUserSession();
+    signOut();
     setShowProfileMenu(false);
     setShowNotifications(false);
     navigate("/login", { replace: true });
@@ -116,14 +133,27 @@ function Layout() {
       navigate("/tasks");
     } else if (
       value.includes("quiz") ||
-      value.includes("test")
+      value.includes("test") ||
+      value.includes("viva")
     ) {
       navigate("/quizzes");
+    } else if (
+      value.includes("history") ||
+      value.includes("progress")
+    ) {
+      navigate("/history");
+    } else if (
+      value.includes("analytics") ||
+      value.includes("insight")
+    ) {
+      navigate("/analytics");
     } else if (
       value.includes("assistant") ||
       value.includes("ai")
     ) {
       navigate("/assistant");
+    } else if (value.includes("settings")) {
+      navigate("/settings");
     } else if (
       value.includes("profile") ||
       value.includes("account")
@@ -142,37 +172,42 @@ function Layout() {
     {
       name: "Overview",
       path: "/dashboard",
-      icon: "▦",
+      icon: DashboardIcon,
     },
     {
       name: "My Courses",
       path: "/courses",
-      icon: "▤",
+      icon: CoursesIcon,
     },
     {
       name: "My Documents",
       path: "/documents",
-      icon: "▣",
+      icon: DocumentsIcon,
     },
     {
       name: "My Tasks",
       path: "/tasks",
-      icon: "✓",
+      icon: TasksIcon,
     },
     {
       name: "Quizzes",
       path: "/quizzes",
-      icon: "✎",
+      icon: QuizzesIcon,
     },
     {
-      name: "Study History",
+      name: "History",
       path: "/history",
-      icon: "◷",
+      icon: TrendingIcon,
+    },
+    {
+      name: "Analytics",
+      path: "/analytics",
+      icon: BookOpenIcon,
     },
     {
       name: "AI Assistant",
       path: "/assistant",
-      icon: "✦",
+      icon: AssistantIcon,
     },
   ];
 
@@ -180,7 +215,12 @@ function Layout() {
     {
       name: "My Profile",
       path: "/profile",
-      icon: "♙",
+      icon: ProfileIcon,
+    },
+    {
+      name: "Settings",
+      path: "/settings",
+      icon: SparkIcon,
     },
   ];
 
@@ -191,9 +231,11 @@ function Layout() {
       "/documents": "My Documents",
       "/tasks": "My Tasks",
       "/quizzes": "Quizzes",
-      "/history": "Study History",
+      "/history": "History",
+      "/analytics": "Analytics",
       "/assistant": "AI Assistant",
       "/profile": "My Profile",
+      "/settings": "Settings",
     };
 
     return titles[location.pathname] || "VivaMate AI";
@@ -216,7 +258,7 @@ function Layout() {
       >
         <div className="sidebar-brand">
           <NavLink to="/dashboard" className="brand-link">
-            <div className="brand-symbol">V</div>
+            <div className="brand-symbol"><LogoMark size={28} /></div>
 
             <div className="brand-details">
               <strong>
@@ -248,40 +290,48 @@ function Layout() {
         <nav className="sidebar-nav">
           <p className="nav-section-title">MAIN MENU</p>
 
-          {navigationItems.map((item) => (
-            <NavLink
-              key={item.path}
-              to={item.path}
-              className={({ isActive }) =>
-                `sidebar-nav-link ${isActive ? "active" : ""}`
-              }
-            >
-              <span className="nav-link-icon">{item.icon}</span>
-              <span>{item.name}</span>
-            </NavLink>
-          ))}
+          {navigationItems.map((item) => {
+            const Icon = item.icon;
+
+            return (
+              <NavLink
+                key={item.path}
+                to={item.path}
+                className={({ isActive }) =>
+                  `sidebar-nav-link ${isActive ? "active" : ""}`
+                }
+              >
+                <span className="nav-link-icon"><Icon size={16} /></span>
+                <span>{item.name}</span>
+              </NavLink>
+            );
+          })}
 
           <p className="nav-section-title account-title">
             ACCOUNT
           </p>
 
-          {accountItems.map((item) => (
-            <NavLink
-              key={item.path}
-              to={item.path}
-              className={({ isActive }) =>
-                `sidebar-nav-link ${isActive ? "active" : ""}`
-              }
-            >
-              <span className="nav-link-icon">{item.icon}</span>
-              <span>{item.name}</span>
-            </NavLink>
-          ))}
+          {accountItems.map((item) => {
+            const Icon = item.icon;
+
+            return (
+              <NavLink
+                key={item.path}
+                to={item.path}
+                className={({ isActive }) =>
+                  `sidebar-nav-link ${isActive ? "active" : ""}`
+                }
+              >
+                <span className="nav-link-icon"><Icon size={16} /></span>
+                <span>{item.name}</span>
+              </NavLink>
+            );
+          })}
         </nav>
 
         <div className="sidebar-bottom">
           <div className="sidebar-promo">
-            <div className="promo-icon">✦</div>
+            <div className="promo-icon"><SparkIcon size={16} /></div>
             <strong>Learn smarter</strong>
             <p>
               Use VivaMate AI to organize your academic journey.
@@ -292,7 +342,7 @@ function Layout() {
           </div>
 
           <button className="sidebar-logout" onClick={logout}>
-            <span>↪</span>
+            <span><ArrowRightIcon size={14} /></span>
             Logout
           </button>
         </div>
@@ -313,7 +363,7 @@ function Layout() {
 
             <div>
               <p>
-                Welcome back, {userName.split(" ")[0]} 👋
+                Welcome back, {userName.split(" ")[0]}
               </p>
               <h1>{getPageTitle()}</h1>
             </div>
@@ -324,7 +374,7 @@ function Layout() {
               className="topbar-search"
               onSubmit={handleSearch}
             >
-              <span>⌕</span>
+              <span><SearchIcon size={16} /></span>
               <input
                 type="text"
                 value={search}
@@ -339,7 +389,7 @@ function Layout() {
               onClick={toggleTheme}
               title="Toggle theme"
             >
-              {darkMode ? "☀" : "☾"}
+              {darkMode ? <SunIcon size={16} /> : <MoonIcon size={16} />}
             </button>
 
             <div className="notification-wrapper">
@@ -352,7 +402,7 @@ function Layout() {
                 }}
                 title="Notifications"
               >
-                ♧
+                <BellIcon size={16} />
                 <i />
               </button>
 
@@ -372,7 +422,7 @@ function Layout() {
 
                   <div className="notification-row">
                     <div className="notification-icon blue">
-                      ✓
+                      <CheckIcon size={14} />
                     </div>
                     <div>
                       <strong>Task completed</strong>
@@ -383,7 +433,7 @@ function Layout() {
 
                   <div className="notification-row">
                     <div className="notification-icon purple">
-                      ✦
+                      <SparkIcon size={14} />
                     </div>
                     <div>
                       <strong>AI Assistant ready</strong>
@@ -394,7 +444,7 @@ function Layout() {
 
                   <div className="notification-row">
                     <div className="notification-icon green">
-                      ◷
+                      <TrendingIcon size={14} />
                     </div>
                     <div>
                       <strong>Study reminder</strong>
@@ -422,7 +472,7 @@ function Layout() {
                   <span>Student</span>
                 </div>
 
-                <span className="profile-arrow">⌄</span>
+                <span className="profile-arrow"><ChevronDownIcon size={14} /></span>
               </button>
 
               {showProfileMenu && (
@@ -443,7 +493,7 @@ function Layout() {
                       navigate("/profile");
                     }}
                   >
-                    <span>♙</span>
+                    <span><ProfileIcon size={14} /></span>
                     My Profile
                   </button>
 
@@ -453,14 +503,14 @@ function Layout() {
                       navigate("/assistant");
                     }}
                   >
-                    <span>✦</span>
+                    <span><SparkIcon size={14} /></span>
                     Open AI Assistant
                   </button>
 
                   <div className="dropdown-divider" />
 
                   <button className="danger-action" onClick={logout}>
-                    <span>↪</span>
+                    <span><ArrowRightIcon size={14} /></span>
                     Logout
                   </button>
                 </div>

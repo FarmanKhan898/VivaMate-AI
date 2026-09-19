@@ -86,7 +86,6 @@ fi
 echo "Starting VivaMate-AI backend..."
 (cd backend && "$NPM_CMD" run dev) &
 BACKEND_PID=$!
-
 echo "Starting VivaMate-AI frontend..."
 (cd client && "$NPM_CMD" run dev -- --host 0.0.0.0) &
 FRONTEND_PID=$!

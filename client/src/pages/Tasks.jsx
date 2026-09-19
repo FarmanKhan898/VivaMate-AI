@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { readStoredJSON } from "../utils/session";
 
+import {
+  CheckIcon,
+  PlusIcon,
+  SearchIcon,
+  SparkIcon,
+} from "../components/Icons";
+
 const initialTasks = [
   {
     id: 1,
@@ -145,14 +152,14 @@ function Tasks() {
           className="primary-button"
           onClick={() => setShowModal(true)}
         >
-          <span>+</span>
+          <span><PlusIcon size={14} /></span>
           Add New Task
         </button>
       </section>
 
       <section className="task-summary-grid">
         <div className="task-summary-card">
-          <div className="summary-icon purple">▤</div>
+          <div className="summary-icon purple"><SparkIcon size={18} /></div>
           <div>
             <span>Total Tasks</span>
             <strong>{tasks.length}</strong>
@@ -160,7 +167,7 @@ function Tasks() {
         </div>
 
         <div className="task-summary-card">
-          <div className="summary-icon orange">◷</div>
+          <div className="summary-icon orange"><SearchIcon size={18} /></div>
           <div>
             <span>Pending Tasks</span>
             <strong>{tasks.length - completedCount}</strong>
@@ -168,7 +175,7 @@ function Tasks() {
         </div>
 
         <div className="task-summary-card">
-          <div className="summary-icon green">✓</div>
+          <div className="summary-icon green"><CheckIcon size={18} /></div>
           <div>
             <span>Completed</span>
             <strong>{completedCount}</strong>
@@ -176,7 +183,7 @@ function Tasks() {
         </div>
 
         <div className="task-summary-card">
-          <div className="summary-icon blue">✦</div>
+          <div className="summary-icon blue"><SparkIcon size={18} /></div>
           <div>
             <span>Completion Rate</span>
             <strong>
@@ -191,7 +198,7 @@ function Tasks() {
 
       <section className="task-toolbar">
         <div className="page-search-box">
-          <span>⌕</span>
+          <span><SearchIcon size={15} /></span>
           <input
             type="text"
             placeholder="Search tasks..."
@@ -248,7 +255,7 @@ function Tasks() {
                   }`}
                   onClick={() => toggleTask(task.id)}
                 >
-                  {task.completed ? "✓" : ""}
+                  {task.completed ? <CheckIcon size={12} /> : ""}
                 </button>
 
                 <strong>{task.title}</strong>
@@ -286,7 +293,7 @@ function Tasks() {
 
           {filteredTasks.length === 0 && (
             <div className="table-empty-state">
-              <span>✓</span>
+              <span><CheckIcon size={18} /></span>
               <strong>No tasks found</strong>
               <p>Add a new task or change your filter.</p>
             </div>

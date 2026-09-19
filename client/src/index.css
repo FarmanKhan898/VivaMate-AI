@@ -1,50 +1,198 @@
-* {
-  box-sizing: border-box;
+/* ============================================================
+   VIVAMATE AI — UNIFIED DESIGN SYSTEM
+   ============================================================ */
+
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
+
+:root {
+  /* Brand */
+  --primary: #4d5dd9;
+  --primary-hover: #3f4ec1;
+  --primary-soft: #eef1ff;
+  --primary-lighter: #f4f3ff;
+  --primary-glow: rgba(77, 93, 217, 0.12);
+  --primary-border: rgba(77, 93, 217, 0.18);
+
+  /* Backgrounds */
+  --bg: #f5f2ee;
+  --background: #f5f2ee;
+  --surface: #fffdfb;
+  --surface-soft: #f4f1ed;
+  --surface-alt: #eef3f8;
+
+  /* Text */
+  --text: #171b2c;
+  --text-soft: #4a5167;
+  --text-secondary: #4a5167;
+  --text-muted: #7b8396;
+  --blue: #4d8af0;
+
+  /* Borders */
+  --border: rgba(46, 56, 90, 0.08);
+  --border-soft: #e7e1d8;
+
+  /* Semantic */
+  --success: #1e9d74;
+  --success-soft: #dff7ee;
+  --warning: #d78829;
+  --warning-soft: #fff1d9;
+  --danger: #df5d5d;
+  --danger-soft: #fde8e8;
+  --info: #4e7ee8;
+  --info-soft: #e4efff;
+
+  /* Shadows */
+  --shadow-xs: 0 1px 2px rgba(17, 24, 39, 0.04);
+  --shadow-sm: 0 6px 16px rgba(17, 24, 39, 0.06);
+  --shadow-md: 0 12px 28px rgba(17, 24, 39, 0.08);
+  --shadow-lg: 0 18px 42px rgba(17, 24, 39, 0.1);
+  --shadow-xl: 0 28px 66px rgba(17, 24, 39, 0.12);
+
+  /* Radius */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-2xl: 28px;
+
+  /* Layout */
+  --sidebar-width: 260px;
+  --topbar-height: 68px;
+
+  /* Transitions */
+  --t-fast: 150ms ease;
+  --t-normal: 240ms ease;
+  --t-slow: 360ms ease;
+
+  /* Aliases used by App.css */
+  --primary-dark: #3f4ec1;
+  --primary-strong: #3f4ec1;
+  --primary-tint: #f4f3ff;
+  --vm-primary: #4d5dd9;
+  --vm-primary-strong: #3f4ec1;
+  --vm-primary-soft: #eef1ff;
+  --vm-primary-tint: #f4f3ff;
+  --vm-primary-glow: rgba(77, 93, 217, 0.12);
+  --vm-border: rgba(46, 56, 90, 0.08);
+  --vm-border-strong: rgba(77, 93, 217, 0.2);
+  --vm-shadow-sm: 0 6px 16px rgba(17, 24, 39, 0.06);
+  --vm-radius-lg: 16px;
+  --vm-transition-fast: 150ms ease;
+  --vm-transition-normal: 240ms ease;
+  --vm-bg: #f5f2ee;
+  --vm-text: #171b2c;
+  --vm-text-soft: #4a5167;
+  --vm-text-muted: #7b8396;
 }
 
-html {
-  scroll-behavior: smooth;
+/* Dark theme */
+body.dark-theme {
+  --bg: #0b0f1a;
+  --surface: #111827;
+  --surface-soft: #161d2e;
+  --surface-alt: #1a2236;
+  --text: #f1f5ff;
+  --text-soft: #9aa5c0;
+  --text-muted: #5d6a85;
+  --border: rgba(148, 163, 255, 0.1);
+  --border-soft: #1e2a40;
+  --primary-soft: rgba(99, 102, 241, 0.12);
+  --primary-glow: rgba(99, 102, 241, 0.25);
+  --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.5);
+  --background: #0b0f1a;
+  --surface-soft: #161d2e;
+  --text-secondary: #9aa5c0;
+  --primary-soft: rgba(77, 93, 217, 0.14);
+  --primary-lighter: rgba(77, 93, 217, 0.1);
+  --primary-tint: rgba(77, 93, 217, 0.1);
+  --vm-primary-soft: rgba(77, 93, 217, 0.14);
+  --vm-primary-tint: rgba(77, 93, 217, 0.1);
+  --vm-bg: #0b0f1a;
+  --vm-text: #f1f5ff;
+  --vm-text-soft: #9aa5c0;
+  --vm-text-muted: #5d6a85;
+  --vm-border: rgba(148, 163, 255, 0.1);
+  --vm-border-strong: rgba(148, 163, 255, 0.2);
 }
+
+/* Base reset */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html { scroll-behavior: smooth; font-size: 16px; }
 
 body {
-  margin: 0;
-  min-width: 320px;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  background:
+    radial-gradient(circle at top left, rgba(77, 93, 217, 0.08), transparent 24%),
+    linear-gradient(180deg, #f7f4f0 0%, var(--bg) 100%);
+  color: var(--text);
   min-height: 100vh;
-  font-family:
-    Inter,
-    ui-sans-serif,
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    sans-serif;
-  background: #f7f8fc;
-  color: #171a2b;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  overflow-x: hidden;
 }
 
-button,
-input,
-textarea,
-select {
-  font: inherit;
+body.dark-theme {
+  background:
+    radial-gradient(circle at top left, rgba(122, 131, 255, 0.12), transparent 22%),
+    linear-gradient(180deg, #0d1321 0%, var(--bg) 100%);
 }
 
-button {
-  cursor: pointer;
+button, input, textarea, select { font: inherit; }
+button { cursor: pointer; border: none; background: none; }
+button:disabled { cursor: not-allowed; opacity: 0.6; }
+a { color: inherit; text-decoration: none; }
+img, svg { display: block; max-width: 100%; }
+p { color: var(--text-soft); line-height: 1.6; }
+h1,h2,h3,h4,h5,h6 { color: var(--text); line-height: 1.2; }
+
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.65;
-}
+::selection { background: var(--primary-soft); color: var(--primary-hover); }
 
-a {
-  color: inherit;
-}
+#root { min-height: 100vh; }
 
-::selection {
-  background: #dcd9ff;
-  color: #3e36aa;
-} 
+/* ============================================================
+   ROUTE LOADING
+   ============================================================ */
+.route-loading {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  background: var(--bg);
+}
+.route-loading-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+.route-spinner {
+  width: 32px;
+  height: 32px;
+  border: 3px solid var(--border-soft);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ============================================================
+   SCROLLBAR
+   ============================================================ */
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border-soft); border-radius: 99px; }
+::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }

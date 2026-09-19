@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { readStoredJSON } from "../utils/session";
 
+import {
+  ArrowRightIcon,
+  AssistantIcon,
+  SparkIcon,
+} from "../components/Icons";
+
 const initialMessages = [
   {
     id: 1,
@@ -140,7 +146,7 @@ function Assistant() {
       <section className="assistant-layout">
         <aside className="assistant-sidebar">
           <div className="assistant-profile-card">
-            <div className="assistant-large-icon">✦</div>
+            <div className="assistant-large-icon"><AssistantIcon size={32} /></div>
             <h3>VivaMate AI</h3>
             <p>Your personal academic assistant.</p>
           </div>
@@ -153,14 +159,14 @@ function Assistant() {
                 key={question}
                 onClick={() => setInput(question)}
               >
-                <span>✦</span>
+                <span><SparkIcon size={12} /></span>
                 {question}
               </button>
             ))}
           </div>
 
           <button className="clear-chat-button" onClick={clearChat}>
-            <span>⌫</span>
+            <span><ArrowRightIcon size={12} /></span>
             Clear conversation
           </button>
         </aside>
@@ -168,7 +174,7 @@ function Assistant() {
         <div className="chat-panel">
           <div className="chat-header">
             <div className="chat-header-info">
-              <div className="chat-avatar">✦</div>
+              <div className="chat-avatar"><AssistantIcon size={18} /></div>
               <div>
                 <strong>VivaMate AI Assistant</strong>
                 <span>
@@ -195,7 +201,7 @@ function Assistant() {
                 key={message.id}
               >
                 {message.sender === "ai" && (
-                  <div className="chat-message-avatar">✦</div>
+                  <div className="chat-message-avatar"><AssistantIcon size={15} /></div>
                 )}
 
                 <div
@@ -213,7 +219,7 @@ function Assistant() {
 
             {isTyping && (
               <div className="chat-message-row">
-                <div className="chat-message-avatar">✦</div>
+                <div className="chat-message-avatar"><AssistantIcon size={15} /></div>
                 <div className="chat-message ai-message typing-message">
                   <span />
                   <span />
@@ -239,7 +245,7 @@ function Assistant() {
                 className="chat-send-button"
                 disabled={!input.trim() || isTyping}
               >
-                ↑
+                <ArrowRightIcon size={15} />
               </button>
             </div>
 

@@ -1,16 +1,12 @@
-export const SESSION_KEYS = {
-  isLoggedIn: "isLoggedIn",
-  token: "vivaMateToken",
-  userName: "vivaMateUserName",
-  userEmail: "vivaMateUserEmail",
-  university: "vivaMateUniversity",
-  program: "vivaMateProgram",
-  semester: "vivaMateSemester",
-  theme: "vivaMateTheme",
-  tasks: "vivaMateTasks",
-  courses: "vivaMateCourses",
-  chat: "vivaMateChatMessages",
-};
+export {
+  STORAGE_KEYS as SESSION_KEYS,
+  clearUserSession,
+  getAuthState,
+  readJsonStorage,
+  readStorage,
+  saveUserSession,
+  writeStorage,
+} from "./storage";
 
 function isTokenExpired(token) {
   try {
@@ -22,8 +18,8 @@ function isTokenExpired(token) {
 }
 
 export function isUserLoggedIn() {
-  const token = localStorage.getItem(SESSION_KEYS.token);
-  if (!token || localStorage.getItem(SESSION_KEYS.isLoggedIn) !== "true") return false;
+  const { token, isAuthenticated } = getAuthState();
+  if (!token || !isAuthenticated) return false;
   if (isTokenExpired(token)) {
     clearUserSession();
     return false;
@@ -38,10 +34,4 @@ export function readStoredJSON(key, fallback) {
   } catch {
     return fallback;
   }
-}
-
-export function clearUserSession() {
-  Object.values(SESSION_KEYS).forEach((key) => {
-    localStorage.removeItem(key);
-  });
 }

@@ -1,29 +1,40 @@
 import { useNavigate } from "react-router-dom";
 
+import {
+  ArrowRightIcon,
+  AssistantIcon,
+  CheckIcon,
+  DashboardIcon,
+  LogoMark,
+  SparkIcon,
+  TasksIcon,
+  TrendingIcon,
+} from "../components/Icons";
+
 function Home() {
   const navigate = useNavigate();
 
   const features = [
     {
-      icon: "▦",
+      icon: DashboardIcon,
       title: "Smart Dashboard",
       description:
         "View your academic progress, tasks, courses, and study activity in one place.",
     },
     {
-      icon: "✦",
+      icon: AssistantIcon,
       title: "AI Learning Assistant",
       description:
         "Get study guidance, explanations, summaries, and learning suggestions.",
     },
     {
-      icon: "✓",
+      icon: TasksIcon,
       title: "Task Management",
       description:
         "Organize assignments, deadlines, and daily academic responsibilities.",
     },
     {
-      icon: "◈",
+      icon: TrendingIcon,
       title: "Progress Tracking",
       description:
         "Track your course completion, quiz performance, and learning consistency.",
@@ -34,7 +45,7 @@ function Home() {
     <div className="landing-page">
       <header className="landing-navbar">
         <div className="landing-brand">
-          <div className="landing-brand-icon">V</div>
+          <div className="landing-brand-icon"><LogoMark size={22} /></div>
           <strong>
             Viva<span>Mate</span> AI
           </strong>
@@ -66,7 +77,7 @@ function Home() {
       <section className="hero-section">
         <div className="hero-content">
           <div className="hero-badge">
-            <span>✦</span>
+            <span><SparkIcon size={14} /></span>
             Your intelligent academic companion
           </div>
 
@@ -88,7 +99,7 @@ function Home() {
               onClick={() => navigate("/signup")}
             >
               Start Learning Free
-              <span>→</span>
+              <span><ArrowRightIcon size={16} /></span>
             </button>
 
             <button
@@ -97,6 +108,21 @@ function Home() {
             >
               Explore Dashboard
             </button>
+          </div>
+
+          <div className="hero-metrics" aria-label="Platform highlights">
+            <div>
+              <strong>2.4k+</strong>
+              <span>Study sessions</span>
+            </div>
+            <div>
+              <strong>89%</strong>
+              <span>Retention lift</span>
+            </div>
+            <div>
+              <strong>24/7</strong>
+              <span>AI support</span>
+            </div>
           </div>
 
           <div className="hero-trust">
@@ -121,7 +147,7 @@ function Home() {
             <div className="mini-dashboard-header">
               <div>
                 <span>VivaMate AI</span>
-                <strong>Good morning, Farman 👋</strong>
+                <strong>Good morning, Farman</strong>
               </div>
               <div className="mini-avatar">MF</div>
             </div>
@@ -130,13 +156,13 @@ function Home() {
               <div className="mini-stat-card">
                 <span>Study Hours</span>
                 <strong>24.5h</strong>
-                <small>↑ 12.5%</small>
+                <small>+12.5%</small>
               </div>
 
               <div className="mini-stat-card">
                 <span>Tasks Done</span>
                 <strong>18</strong>
-                <small>↑ 8.2%</small>
+                <small>+8.2%</small>
               </div>
             </div>
 
@@ -168,7 +194,7 @@ function Home() {
               </div>
 
               <div className="mini-task-row">
-                <span className="mini-check">✓</span>
+                <span className="mini-check"><CheckIcon size={12} /></span>
                 <div>
                   <strong>Data Structures Assignment</strong>
                   <small>Due tomorrow</small>
@@ -177,7 +203,7 @@ function Home() {
               </div>
 
               <div className="mini-task-row">
-                <span className="mini-check pending">◷</span>
+                <span className="mini-check pending"><TrendingIcon size={12} /></span>
                 <div>
                   <strong>Operating Systems Quiz</strong>
                   <small>Due Friday</small>
@@ -188,7 +214,7 @@ function Home() {
           </div>
 
           <div className="floating-ai-card">
-            <div className="floating-ai-icon">✦</div>
+            <div className="floating-ai-icon"><SparkIcon size={16} /></div>
             <div>
               <strong>AI Study Tip</strong>
               <p>Review your notes for 20 minutes.</p>
@@ -208,14 +234,18 @@ function Home() {
         </div>
 
         <div className="features-grid">
-          {features.map((feature) => (
-            <div className="feature-card" key={feature.title}>
-              <div className="feature-icon">{feature.icon}</div>
-              <h3>{feature.title}</h3>
-              <p>{feature.description}</p>
-              <span className="feature-arrow">→</span>
-            </div>
-          ))}
+          {features.map((feature) => {
+            const Icon = feature.icon;
+
+            return (
+              <div className="feature-card" key={feature.title}>
+                <div className="feature-icon"><Icon size={18} /></div>
+                <h3>{feature.title}</h3>
+                <p>{feature.description}</p>
+                <span className="feature-arrow"><ArrowRightIcon size={16} /></span>
+              </div>
+            );
+          })}
         </div>
       </section>
 
@@ -257,17 +287,17 @@ function Home() {
 
         <div className="workflow-art">
           <div className="workflow-art-circle">
-            <span>✦</span>
+            <SparkIcon size={58} />
           </div>
           <div className="workflow-art-card card-one">
-            <span>✓</span>
+            <span><CheckIcon size={14} /></span>
             <div>
               <strong>Tasks organized</strong>
               <small>Everything under control</small>
             </div>
           </div>
           <div className="workflow-art-card card-two">
-            <span>✦</span>
+            <span><SparkIcon size={14} /></span>
             <div>
               <strong>AI support</strong>
               <small>Learn with confidence</small>
@@ -289,13 +319,13 @@ function Home() {
           className="primary-button"
           onClick={() => navigate("/signup")}
         >
-          Create Free Account →
+          Create Free Account <ArrowRightIcon size={15} />
         </button>
       </section>
 
       <footer className="landing-footer">
         <div className="landing-brand">
-          <div className="landing-brand-icon">V</div>
+          <div className="landing-brand-icon"><LogoMark size={20} /></div>
           <strong>
             Viva<span>Mate</span> AI
           </strong>

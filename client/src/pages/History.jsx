@@ -1,5 +1,11 @@
 import { useMemo } from "react";
 
+import {
+  CheckIcon,
+  SparkIcon,
+  TrendingIcon,
+} from "../components/Icons";
+
 function History() {
   const history = useMemo(() => {
     try {
@@ -26,7 +32,7 @@ function History() {
       <section className="stats-grid">
         <div className="stat-card">
           <div className="stat-card-top">
-            <div className="stat-icon purple">◷</div>
+            <div className="stat-icon purple"><TrendingIcon size={17} /></div>
             <span className="stat-change positive">Live</span>
           </div>
           <span className="stat-label">Sessions</span>
@@ -36,7 +42,7 @@ function History() {
 
         <div className="stat-card">
           <div className="stat-card-top">
-            <div className="stat-icon blue">✦</div>
+            <div className="stat-icon blue"><SparkIcon size={17} /></div>
             <span className="stat-change positive">Average</span>
           </div>
           <span className="stat-label">Score</span>
@@ -46,7 +52,7 @@ function History() {
 
         <div className="stat-card">
           <div className="stat-card-top">
-            <div className="stat-icon green">✓</div>
+            <div className="stat-icon green"><CheckIcon size={17} /></div>
             <span className="stat-change positive">Strong</span>
           </div>
           <span className="stat-label">Best Result</span>
@@ -76,7 +82,7 @@ function History() {
 
             {history.length === 0 ? (
               <div className="empty-state">
-                <div>◷</div>
+                <div><TrendingIcon size={18} /></div>
                 <h3>No study history yet</h3>
                 <p>Complete a mock viva to populate your learning history.</p>
               </div>

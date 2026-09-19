@@ -2,6 +2,14 @@ import { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { readStoredJSON } from "../utils/session";
 
+import {
+  ArrowRightIcon,
+  BookOpenIcon,
+  CheckIcon,
+  SparkIcon,
+  TrendingIcon,
+} from "../components/Icons";
+
 function Dashboard() {
   const navigate = useNavigate();
 
@@ -91,24 +99,24 @@ function Dashboard() {
             className="primary-button"
             onClick={() => navigate("/assistant")}
           >
-            Ask VivaMate AI <span>✦</span>
+            Ask VivaMate AI <span><SparkIcon size={15} /></span>
           </button>
         </div>
 
         <div className="welcome-illustration">
           <div className="illustration-orbit orbit-one" />
           <div className="illustration-orbit orbit-two" />
-          <div className="illustration-core">✦</div>
-          <span className="illustration-star star-one">✦</span>
-          <span className="illustration-star star-two">✧</span>
-          <span className="illustration-star star-three">+</span>
+          <div className="illustration-core"><SparkIcon size={32} /></div>
+          <span className="illustration-star star-one"><SparkIcon size={16} /></span>
+          <span className="illustration-star star-two"><CheckIcon size={14} /></span>
+          <span className="illustration-star star-three"><TrendingIcon size={12} /></span>
         </div>
       </section>
 
       <section className="stats-grid">
         <div className="stat-card">
           <div className="stat-card-top">
-            <div className="stat-icon purple">◷</div>
+            <div className="stat-icon purple"><TrendingIcon size={17} /></div>
             <span className="stat-change positive">+12.5%</span>
           </div>
           <span className="stat-label">Study Hours</span>
@@ -118,7 +126,7 @@ function Dashboard() {
 
         <div className="stat-card">
           <div className="stat-card-top">
-            <div className="stat-icon blue">✓</div>
+            <div className="stat-icon blue"><CheckIcon size={17} /></div>
             <span className="stat-change positive">+8.2%</span>
           </div>
           <span className="stat-label">Completed Tasks</span>
@@ -128,7 +136,7 @@ function Dashboard() {
 
         <div className="stat-card">
           <div className="stat-card-top">
-            <div className="stat-icon orange">▤</div>
+            <div className="stat-icon orange"><BookOpenIcon size={17} /></div>
             <span className="stat-change neutral">Active</span>
           </div>
           <span className="stat-label">Active Subjects</span>
@@ -138,7 +146,7 @@ function Dashboard() {
 
         <div className="stat-card">
           <div className="stat-card-top">
-            <div className="stat-icon green">✦</div>
+            <div className="stat-icon green"><SparkIcon size={17} /></div>
             <span className="stat-change positive">{averageScore >= 75 ? 'Excellent' : 'Strong'}</span>
           </div>
           <span className="stat-label">Average Score</span>
@@ -280,7 +288,7 @@ function Dashboard() {
               className="text-button"
               onClick={() => navigate("/tasks")}
             >
-              View all →
+              View all <ArrowRightIcon size={14} />
             </button>
           </div>
 
@@ -292,7 +300,7 @@ function Dashboard() {
                     task.completed ? "completed" : ""
                   }`}
                 >
-                  {task.completed ? "✓" : "◷"}
+                  {task.completed ? <CheckIcon size={14} /> : <TrendingIcon size={14} />}
                 </div>
 
                 <div className="dashboard-task-content">
@@ -323,7 +331,7 @@ function Dashboard() {
               className="text-button"
               onClick={() => navigate("/courses")}
             >
-              View all →
+              View all <ArrowRightIcon size={14} />
             </button>
           </div>
 

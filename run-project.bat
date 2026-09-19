@@ -2,18 +2,29 @@
 setlocal
 cd /d "%~dp0"
 
+set "NODE_CMD="
 set "NPM_CMD="
-where npm >nul 2>nul && set "NPM_CMD=npm"
+for /f "delims=" %%I in ('where.exe node.exe 2^>nul') do if not defined NODE_CMD set "NODE_CMD=%%I"
+for /f "delims=" %%I in ('where.exe npm.cmd 2^>nul') do if not defined NPM_CMD set "NPM_CMD=%%I"
 
-if not defined NPM_CMD (
-    set "RUNTIME_DIR=%LOCALAPPDATA%\VivaMateAI\node"
-    if not exist "%LOCALAPPDATA%\VivaMateAI\node\npm.cmd" (
-        echo Node.js is missing. Downloading a portable LTS runtime...
-        powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\ensure-node.ps1"
-        if errorlevel 1 goto :failed
-    )
-    set "NPM_CMD=%LOCALAPPDATA%\VivaMateAI\node\npm.cmd"
+if not defined NODE_CMD (
+    echo Node.js was not found on PATH. Install Node.js 20.19 or newer, then reopen this terminal.
+    goto :failed
 )
+if not defined NPM_CMD (
+    echo npm.cmd was not found on PATH. Repair or reinstall the Node.js installation.
+    goto :failed
+)
+
+"%NODE_CMD%" -e "const [major,minor]=process.versions.node.split('.').map(Number);process.exit(major>20||(major===20&&minor>=19)?0:1)"
+if errorlevel 1 (
+    echo Node.js 20.19 or newer is required by the Vite version in this project.
+    goto :failed
+)
+echo Using Node.js at "%NODE_CMD%"
+echo Using npm at "%NPM_CMD%"
+call "%NPM_CMD%" --version
+if errorlevel 1 goto :failed
 
 echo Preparing MongoDB configuration...
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\ensure-backend-config.ps1"
@@ -34,14 +45,10 @@ if not exist "%~dp0client\node_modules\vite" (
 )
 
 echo Starting VivaMate-AI backend...
-start "VivaMate Backend" cmd /k "cd /d ""%~dp0backend"" && call ""%NPM_CMD%"" run dev"
-
 echo Starting VivaMate-AI frontend...
-start "VivaMate Frontend" cmd /k "cd /d ""%~dp0client"" && call ""%NPM_CMD%"" run dev -- --host 0.0.0.0"
-
-echo VivaMate is starting. Opening http://localhost:5173/
-timeout /t 4 /nobreak >nul
-start "" "http://localhost:5173/"
+ powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\start-project-services.ps1" -NpmPath "%NPM_CMD%" -ProjectRoot "%~dp0."
+if errorlevel 1 goto :failed
+echo Open http://localhost:5173/ in your browser.
 exit /b 0
 
 :failed

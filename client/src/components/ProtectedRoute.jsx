@@ -1,11 +1,24 @@
 import { Navigate, Outlet, useLocation } from "react-router-dom";
-import { isUserLoggedIn } from "../utils/session";
+import { useAuth } from "../hooks/useAuth";
 
 function ProtectedRoute() {
   const location = useLocation();
+  const { isAuthenticated, isLoading } = useAuth();
 
-  if (!isUserLoggedIn()) {
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  if (isLoading) {
+    return (
+      <div className="route-loading" role="status" aria-live="polite">
+        <div className="route-loading-inner">
+          <div className="route-spinner" />
+          <span>Loading your workspace...</span>
+        </div>
+      </div>
+    );
+  }
+  if (!isAuthenticated) {
+    return (
+      <Navigate to="/login" replace state={{ from: location.pathname }} />
+    );
   }
 
   return <Outlet />;

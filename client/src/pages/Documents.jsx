@@ -1,5 +1,15 @@
 import { useMemo, useRef, useState } from "react";
 
+import {
+  ArrowRightIcon,
+  BookOpenIcon,
+  CheckIcon,
+  PlusIcon,
+  SearchIcon,
+  SparkIcon,
+  TrendingIcon,
+} from "../components/Icons";
+
 const STORAGE_KEY = "vivaMateDocuments";
 
 const DEMO_DOCUMENTS = [
@@ -31,20 +41,30 @@ const DEFAULT_GENERATED_SET = {
   vivaQuestions: [],
 };
 
+const fileToDataUrl = (file) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("Failed to read the uploaded file."));
+    reader.readAsDataURL(file);
+  });
+
+const readStoredDocuments = () => {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    return saved ? JSON.parse(saved) : DEMO_DOCUMENTS;
+  } catch (error) {
+    console.error("Error loading documents:", error);
+    return DEMO_DOCUMENTS;
+  }
+};
+
 function Documents() {
   const fileInputRef = useRef(null);
   const studyFileInputRef = useRef(null);
 
-  const [documents, setDocuments] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-
-      return saved ? JSON.parse(saved) : DEMO_DOCUMENTS;
-    } catch (error) {
-      console.error("Error loading documents:", error);
-      return DEMO_DOCUMENTS;
-    }
-  });
+  const [documents, setDocuments] = useState(() => readStoredDocuments());
 
   const [search, setSearch] = useState("");
   const [subjectFilter, setSubjectFilter] = useState("All");
@@ -164,7 +184,7 @@ function Documents() {
     }
   };
 
-  const handleUpload = (event) => {
+  const handleUpload = async (event) => {
     event.preventDefault();
 
     if (!selectedFile) {
@@ -185,7 +205,8 @@ function Documents() {
     setError("");
     setIsUploading(true);
 
-    setTimeout(() => {
+    try {
+      const fileData = await fileToDataUrl(selectedFile);
       const extension = selectedFile.name
         .split(".")
         .pop()
@@ -204,13 +225,18 @@ function Documents() {
         ).toFixed(2)} MB`,
         status: "Ready",
         uploadedAt: "Just now",
+        fileData,
+        mimeType: selectedFile.type || "application/octet-stream",
       };
 
-      saveDocuments([newDocument, ...documents]);
-
-      setIsUploading(false);
+      const nextDocuments = [newDocument, ...documents];
+      saveDocuments(nextDocuments);
       closeModal();
-    }, 700);
+    } catch (uploadError) {
+      setError(uploadError.message || "The document could not be uploaded.");
+    } finally {
+      setIsUploading(false);
+    }
   };
 
   const handleDelete = (id) => {
@@ -428,7 +454,7 @@ function Documents() {
           className="documents-primary-button"
           onClick={openModal}
         >
-          <span>＋</span>
+          <span><PlusIcon size={14} /></span>
           Upload Document
         </button>
       </section>
@@ -436,7 +462,7 @@ function Documents() {
       <section className="documents-hero">
         <div className="documents-hero-content">
           <div className="documents-hero-badge">
-            ✦ AI STUDY WORKSPACE
+            <SparkIcon size={12} /> AI STUDY WORKSPACE
           </div>
 
           <h2>
@@ -457,15 +483,15 @@ function Documents() {
         <div className="documents-hero-art">
           <div className="documents-orbit documents-orbit-one" />
           <div className="documents-orbit documents-orbit-two" />
-          <div className="documents-sparkle">✦</div>
-          <div className="documents-star">✧</div>
+          <div className="documents-sparkle"><SparkIcon size={18} /></div>
+          <div className="documents-star"><TrendingIcon size={14} /></div>
         </div>
       </section>
 
       <section className="documents-stats-grid">
         <div className="documents-stat-card">
           <div className="documents-stat-icon purple">
-            ▤
+            <BookOpenIcon size={16} />
           </div>
 
           <div>
@@ -476,7 +502,7 @@ function Documents() {
 
         <div className="documents-stat-card">
           <div className="documents-stat-icon blue">
-            ✦
+            <SparkIcon size={16} />
           </div>
 
           <div>
@@ -487,7 +513,7 @@ function Documents() {
 
         <div className="documents-stat-card">
           <div className="documents-stat-icon green">
-            ✓
+            <CheckIcon size={16} />
           </div>
 
           <div>
@@ -708,7 +734,7 @@ function Documents() {
               </div>
             ) : (
               <div className="study-empty-state">
-                <div className="documents-empty-icon">✦</div>
+                <div className="documents-empty-icon"><SparkIcon size={18} /></div>
                 <h3>No AI output yet</h3>
                 <p>
                   Fill the form on the left and generate a study summary, quiz set, viva prompts, and revision cards.
@@ -721,7 +747,7 @@ function Documents() {
 
       <section className="documents-toolbar">
         <div className="documents-search-box">
-          <span>⌕</span>
+          <span><SearchIcon size={15} /></span>
 
           <input
             type="search"
@@ -898,7 +924,7 @@ function Documents() {
                 onClick={() => fileInputRef.current?.click()}
               >
                 <div className="documents-upload-icon">
-                  {selectedFile ? "✓" : "↑"}
+                  {selectedFile ? <CheckIcon size={18} /> : <ArrowRightIcon size={18} />}
                 </div>
 
                 {selectedFile ? (
