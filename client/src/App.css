@@ -4303,6 +4303,30 @@ body.dark-theme .auth-form label {
   color: var(--text);
 }
 
+body.dark-theme .viva-generator-panel {
+  background: linear-gradient(135deg, #1b1d2d, #22233a);
+  border-color: var(--border);
+}
+
+body.dark-theme .viva-generator-panel .generator-heading h3 {
+  color: var(--text);
+}
+
+body.dark-theme .viva-generator-panel .generator-grid label {
+  color: var(--text-secondary);
+}
+
+body.dark-theme .viva-generator-panel .generator-grid input,
+body.dark-theme .viva-generator-panel .generator-grid select {
+  background: #141622;
+  border-color: #393c55;
+  color: var(--text);
+}
+
+body.dark-theme .viva-generator-panel .generator-grid input::placeholder {
+  color: var(--text-muted);
+}
+
 /* =====================================================
    RESPONSIVE DESIGN
 ===================================================== */
