@@ -179,6 +179,74 @@ app.post('/api/quiz-history', authMiddleware, async (req, res) => {
   }
 });
 
+
+app.post('/api/ai/chat', authMiddleware, async (req, res) => {
+  const inputMessages = Array.isArray(req.body.messages) ? req.body.messages : [];
+  if (!inputMessages.length || inputMessages.length > 20) {
+    return res.status(400).json({ message: 'Send between 1 and 20 chat messages.' });
+  }
+
+  const messages = inputMessages.map((item) => {
+    const role = item?.role === 'assistant' ? 'assistant' : item?.role === 'user' ? 'user' : null;
+    const content = typeof item?.content === 'string' ? item.content.trim().slice(0, 6000) : '';
+    return role && content ? { role, content } : null;
+  }).filter(Boolean);
+
+  if (!messages.length || messages[messages.length - 1].role !== 'user') {
+    return res.status(400).json({ message: 'A user message is required.' });
+  }
+  if (!process.env.OPENROUTER_API_KEY) {
+    return res.status(503).json({ message: 'AI is not configured yet. Add OPENROUTER_API_KEY to backend/.env and restart the backend.' });
+  }
+
+  try {
+    const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
+        'Content-Type': 'application/json',
+        'HTTP-Referer': process.env.OPENROUTER_SITE_URL || 'http://localhost:5173',
+        'X-Title': process.env.OPENROUTER_APP_NAME || 'VivaMate AI',
+      },
+      body: JSON.stringify({
+        model: process.env.OPENROUTER_MODEL || 'openai/gpt-4o-mini',
+        messages: [
+          {
+            role: 'system',
+            content: 'You are VivaMate AI, a careful academic study assistant. Explain concepts clearly, adapt to the student level, structure answers with useful headings, and never pretend certainty when unsure. For medical or anatomy questions, preserve standard clinical terminology and explain it simply. Encourage verification of important academic and clinical information.',
+          },
+          ...messages,
+        ],
+        temperature: 0.4,
+        max_tokens: 1200,
+      }),
+      signal: AbortSignal.timeout(45000),
+    });
+
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      console.error('OpenRouter request failed:', response.status, result?.error?.message || 'Provider error');
+      return res.status(response.status === 429 ? 429 : 502).json({
+        message: response.status === 429
+          ? 'AI rate limit reached. Please wait a moment and try again.'
+          : 'The AI provider could not complete your request. Check your OpenRouter key, credits, and selected model.',
+      });
+    }
+
+    const answer = result?.choices?.[0]?.message?.content;
+    if (typeof answer !== 'string' || !answer.trim()) {
+      return res.status(502).json({ message: 'The AI provider returned an empty response. Please try again.' });
+    }
+    return res.json({ answer: answer.trim(), model: result.model || process.env.OPENROUTER_MODEL || 'openai/gpt-4o-mini' });
+  } catch (error) {
+    const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError';
+    console.error('AI chat request failed:', error.message);
+    return res.status(timedOut ? 504 : 502).json({
+      message: timedOut ? 'The AI request took too long. Please try again.' : 'Unable to reach the AI provider. Check your internet connection and try again.',
+    });
+  }
+});
+
 app.get('/api/health-check', (_req, res) => {
   const connected = mongoose.connection.readyState === 1;
   return res.status(connected ? 200 : 503).json({ ok: connected, environment: connected ? 'backend-ready' : 'database-disconnected' });
