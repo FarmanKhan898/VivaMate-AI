@@ -120,6 +120,21 @@ function Courses() {
     navigate("/quizzes");
   };
 
+  const buildGenerationRequest = (settings) => {
+    let existingSets = [];
+    try {
+      const stored = JSON.parse(localStorage.getItem("vivaMateGeneratedSets") || "[]");
+      if (Array.isArray(stored)) existingSets = stored;
+    } catch { /* Ignore damaged practice history. */ }
+    const subjectSets = existingSets.filter((set) => set.subject?.trim().toLowerCase() === settings.subject.trim().toLowerCase());
+    return {
+      ...settings,
+      avoidQuestions: subjectSets.length < 3
+        ? subjectSets.flatMap((set) => (set.questions || []).map((question) => question.question)).slice(0, 20)
+        : [],
+    };
+  };
+
   const generateAIContent = async () => {
     if (!generator.subject.trim() || !generator.topic.trim()) {
       window.alert("Please enter both a subject and topic to generate AI content.");
@@ -128,7 +143,7 @@ function Courses() {
 
     setIsGenerating(true);
     try {
-      const { set } = await api.generateVivaQuestions(generator);
+      const { set } = await api.generateVivaQuestions(buildGenerationRequest(generator));
       saveGeneratedSet(set);
     } catch (error) {
       window.alert(error.message);
@@ -307,7 +322,7 @@ function Courses() {
                     setGenerator(nextGenerator);
                     setIsGenerating(true);
                     try {
-                      const { set } = await api.generateVivaQuestions(nextGenerator);
+                      const { set } = await api.generateVivaQuestions(buildGenerationRequest(nextGenerator));
                       saveGeneratedSet(set);
                     } catch (error) {
                       window.alert(error.message);

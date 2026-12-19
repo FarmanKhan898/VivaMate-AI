@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 
-import { evaluateAnswer } from "../utils/vivaData";
 import { readStoredJSON } from "../utils/session";
 
 function Quizzes() {
@@ -26,6 +25,7 @@ function Quizzes() {
   const [submittedAnswers, setSubmittedAnswers] = useState([]);
   const [quizFinished, setQuizFinished] = useState(false);
   const [quizStarted, setQuizStarted] = useState(false);
+  const [answerRevealed, setAnswerRevealed] = useState(false);
 
   useEffect(() => {
     try {
@@ -46,18 +46,8 @@ function Quizzes() {
     [generatedSets, selectedSetId]
   );
 
-  const computeScore = (answersList = submittedAnswers) => {
-    if (!selectedSet) return 0;
-
-    const score = answersList.reduce((total, entry) => {
-      const question = selectedSet.questions[entry.questionIndex];
-      if (!question) return total;
-
-      return total + evaluateAnswer(question, entry.answer).score;
-    }, 0);
-
-    return Math.round(score / Math.max(answersList.length, 1));
-  };
+  const getCorrectCount = (answersList = submittedAnswers) => answersList.filter((entry) => entry.isCorrect).length;
+  const computeScore = (answersList = submittedAnswers) => Math.round((getCorrectCount(answersList) / Math.max(selectedSet?.questions?.length || 1, 1)) * 100);
 
   const saveHistory = (score) => {
     const history = readStoredJSON("vivaMateHistory", []);
@@ -84,15 +74,21 @@ function Quizzes() {
     setQuizFinished(false);
     setQuizStarted(true);
     setSelectedSetId(set.id);
+    setAnswerRevealed(false);
   };
 
   const nextQuestion = () => {
     if (!selectedAnswer.trim()) {
-      window.alert("Please select or type an answer first.");
+      window.alert("Choose one of the answer options first.");
       return;
     }
 
-    const nextAnswers = [...submittedAnswers, { questionIndex: currentQuestion, answer: selectedAnswer }];
+    if (!answerRevealed) {
+      setAnswerRevealed(true);
+      return;
+    }
+
+    const nextAnswers = [...submittedAnswers, { questionIndex: currentQuestion, answer: selectedAnswer, isCorrect: selectedAnswer === question.correctMcq }];
     const isLastQuestion = currentQuestion === (selectedSet?.questions?.length || 1) - 1;
 
     if (isLastQuestion) {
@@ -106,6 +102,7 @@ function Quizzes() {
     setSubmittedAnswers(nextAnswers);
     setCurrentQuestion((previous) => previous + 1);
     setSelectedAnswer("");
+    setAnswerRevealed(false);
   };
 
   const resetQuiz = () => {
@@ -114,6 +111,7 @@ function Quizzes() {
     setSubmittedAnswers([]);
     setQuizFinished(false);
     setQuizStarted(false);
+    setAnswerRevealed(false);
   };
 
   if (quizStarted && selectedSet) {
@@ -121,23 +119,27 @@ function Quizzes() {
 
     if (quizFinished) {
       const score = computeScore(submittedAnswers);
+      const correctCount = getCorrectCount(submittedAnswers);
+      const totalQuestions = selectedSet.questions.length;
+      const remark = score === 100 ? "Outstanding! You answered every question correctly." : score >= 80 ? "Excellent work! You have a strong grasp of this topic." : score >= 60 ? "Good progress. Review the questions you missed to strengthen your understanding." : score >= 40 ? "You’re building your understanding. Review the topic and try another round." : "Keep practising. Revisit the key concepts, then try the quiz again.";
 
       return (
         <div className="inner-page">
           <section className="quiz-result-card">
             <div className="result-icon">✦</div>
             <span className="page-eyebrow">QUIZ COMPLETED</span>
-            <h2>Great work!</h2>
+            <h2>{score >= 80 ? "Great work!" : "Quiz review"}</h2>
             <p>You completed the {selectedSet.subject} viva practice set.</p>
 
             <div className="result-score">
               <strong>{score}%</strong>
-              <span>{submittedAnswers.length} answers reviewed</span>
+              <span>{correctCount} of {totalQuestions} marks · {correctCount} correct · {totalQuestions - correctCount} wrong</span>
             </div>
+            <p className="quiz-result-remark">{remark}</p>
 
             <div className="result-actions">
               <button className="primary-button" onClick={() => startQuiz(selectedSet)}>
-                Try Again
+                Try This Round Again
               </button>
 
               <button className="secondary-button" onClick={resetQuiz}>
@@ -176,36 +178,27 @@ function Quizzes() {
 
           <h3>{question.question}</h3>
 
-          <div className="answer-field-block">
-            <label>
-              Your answer
-              <textarea
-                value={selectedAnswer}
-                onChange={(event) => setSelectedAnswer(event.target.value)}
-                rows={6}
-                placeholder="Provide a strong viva answer in 2–4 sentences."
-              />
-            </label>
-          </div>
-
           <div className="quiz-option-list">
             {question.mcq.map((option) => (
               <button
                 key={option}
                 type="button"
-                className={`quiz-option ${selectedAnswer === option ? "selected" : ""}`}
+                className={`quiz-option ${selectedAnswer === option ? "selected" : ""} ${answerRevealed && option === question.correctMcq ? "correct" : ""} ${answerRevealed && selectedAnswer === option && option !== question.correctMcq ? "incorrect" : ""}`}
                 onClick={() => setSelectedAnswer(option)}
+                disabled={answerRevealed}
               >
                 <span className="option-letter">{String.fromCharCode(65 + question.mcq.indexOf(option))}</span>
                 {option}
+                {answerRevealed && option === question.correctMcq && <span className="option-check">✓ Correct</span>}
               </button>
             ))}
           </div>
+          {answerRevealed && <p className={`quiz-answer-feedback ${selectedAnswer === question.correctMcq ? "is-correct" : "is-incorrect"}`}>{selectedAnswer === question.correctMcq ? "Correct answer!" : `Not quite. The correct answer is: ${question.correctMcq}`}</p>}
 
           <div className="quiz-question-footer">
-            <span>Use the model answer as guidance and include your own reasoning.</span>
+            <span>{answerRevealed ? "Review the highlighted answer before continuing." : "Select the best answer, then check it."}</span>
             <button className="primary-button" onClick={nextQuestion}>
-              {currentQuestion === selectedSet.questions.length - 1 ? "Finish Viva" : "Next Question"}
+              {!answerRevealed ? "Check Answer" : currentQuestion === selectedSet.questions.length - 1 ? "Finish Quiz" : "Next Question"}
               <span>→</span>
             </button>
           </div>

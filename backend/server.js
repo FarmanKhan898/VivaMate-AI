@@ -63,9 +63,10 @@ app.post('/api/ai/viva-questions', authMiddleware, async (req, res) => {
   const { subject, topic, difficulty = 'Medium', language = 'English' } = req.body || {};
   if (![subject, topic].every((value) => typeof value === 'string' && value.trim()) || subject.length > 120 || topic.length > 180) return res.status(400).json({ message: 'Enter a subject and topic.' });
   try {
+    const avoidQuestions = Array.isArray(req.body.avoidQuestions) ? req.body.avoidQuestions.filter((q) => typeof q === 'string').slice(0, 20) : [];
     const content = await callOpenRouter([
-      { role: 'system', content: 'Create accurate, genuinely subject-specific viva questions. Return only JSON with a questions array of 5 objects, each having question, answer, followUp, mcq (four strings), and correctMcq.' },
-      { role: 'user', content: `Subject: ${subject}\nTopic: ${topic}\nDifficulty: ${difficulty}\nLanguage: ${language}\nWrite five distinct, relevant viva questions.` },
+      { role: 'system', content: 'Create accurate, genuinely subject-specific viva questions. Return only JSON with a questions array of 5 objects, each having question, answer, followUp, mcq (four strings), and correctMcq. Every MCQ must have exactly one correct option, and correctMcq must exactly match one mcq string.' },
+      { role: 'user', content: `Subject: ${subject}\nTopic: ${topic}\nDifficulty: ${difficulty}\nLanguage: ${language}\nAvoid repeating these previous questions: ${JSON.stringify(avoidQuestions)}\nWrite five distinct, relevant questions. If no previous questions are supplied, generate a fresh varied set.` },
     ], { json: true });
     if (!content.trim()) throw new Error('The selected free model returned an empty response. Please try again.');
     const normalized = content.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
@@ -76,6 +77,7 @@ app.post('/api/ai/viva-questions', authMiddleware, async (req, res) => {
     try { parsed = JSON.parse(normalized.slice(jsonStart, jsonEnd + 1)); }
     catch { throw new Error('The selected free model returned incomplete question data. Please try again.'); }
     if (!Array.isArray(parsed.questions) || parsed.questions.length < 1) throw new Error('The AI returned no questions. Please try again.');
+    if (parsed.questions.some((q) => !q.question || !Array.isArray(q.mcq) || q.mcq.length !== 4 || !q.mcq.includes(q.correctMcq))) throw new Error('The AI returned an invalid quiz. Please generate another set.');
     return res.json({ set: { id: Date.now(), subject: subject.trim(), topic: topic.trim(), difficulty, language, createdAt: new Date().toISOString(), questions: parsed.questions.map((q, i) => ({ ...q, id: `${Date.now()}-${i}`, difficulty, type: 'viva' })) } });
   } catch (error) { return res.status(error.status || 502).json({ message: error.message || 'Could not generate questions. Please try again.' }); }
 });
