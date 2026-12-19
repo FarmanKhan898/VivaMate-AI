@@ -15,6 +15,20 @@ const app = express();
 const PORT = Number(process.env.PORT) || 5000;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+async function callOpenRouter(messages, { json = false } = {}) {
+  const apiKey = process.env.OPENROUTER_API_KEY;
+  if (!apiKey) throw Object.assign(new Error('Add OPENROUTER_API_KEY to backend/.env to enable live AI.'), { status: 503 });
+  const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'http://localhost:5173', 'X-Title': 'VivaMate AI' },
+    body: JSON.stringify({ model: process.env.OPENROUTER_MODEL || 'openrouter/free', messages, ...(json ? { response_format: { type: 'json_object' } } : {}) }),
+    signal: AbortSignal.timeout(45000),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw Object.assign(new Error(data.error?.message || 'The AI provider could not complete the request.'), { status: response.status === 429 ? 429 : 502 });
+  return data.choices?.[0]?.message?.content || '';
+}
+
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));
 
@@ -34,6 +48,36 @@ app.get('/api/health', (_req, res) => {
     database: connected ? 'connected' : 'disconnected',
     message: connected ? 'VivaMate API and database are ready.' : 'MongoDB is not connected.',
   });
+});
+
+app.post('/api/ai/chat', authMiddleware, async (req, res) => {
+  const messages = Array.isArray(req.body.messages) ? req.body.messages.slice(-12) : [];
+  if (!messages.length || messages.some((m) => !['user', 'assistant'].includes(m.role) || typeof m.content !== 'string')) return res.status(400).json({ message: 'Provide a valid conversation.' });
+  try {
+    const answer = await callOpenRouter([{ role: 'system', content: 'You are VivaMate, a helpful academic study assistant. Answer the student clearly and accurately. Explain concepts, help with study planning, and say when you are uncertain.' }, ...messages]);
+    return res.json({ answer });
+  } catch (error) { return res.status(error.status || 502).json({ message: error.message }); }
+});
+
+app.post('/api/ai/viva-questions', authMiddleware, async (req, res) => {
+  const { subject, topic, difficulty = 'Medium', language = 'English' } = req.body || {};
+  if (![subject, topic].every((value) => typeof value === 'string' && value.trim()) || subject.length > 120 || topic.length > 180) return res.status(400).json({ message: 'Enter a subject and topic.' });
+  try {
+    const content = await callOpenRouter([
+      { role: 'system', content: 'Create accurate, genuinely subject-specific viva questions. Return only JSON with a questions array of 5 objects, each having question, answer, followUp, mcq (four strings), and correctMcq.' },
+      { role: 'user', content: `Subject: ${subject}\nTopic: ${topic}\nDifficulty: ${difficulty}\nLanguage: ${language}\nWrite five distinct, relevant viva questions.` },
+    ], { json: true });
+    if (!content.trim()) throw new Error('The selected free model returned an empty response. Please try again.');
+    const normalized = content.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+    const jsonStart = normalized.indexOf('{');
+    const jsonEnd = normalized.lastIndexOf('}');
+    if (jsonStart < 0 || jsonEnd < jsonStart) throw new Error('The selected free model returned an unreadable response. Please try again.');
+    let parsed;
+    try { parsed = JSON.parse(normalized.slice(jsonStart, jsonEnd + 1)); }
+    catch { throw new Error('The selected free model returned incomplete question data. Please try again.'); }
+    if (!Array.isArray(parsed.questions) || parsed.questions.length < 1) throw new Error('The AI returned no questions. Please try again.');
+    return res.json({ set: { id: Date.now(), subject: subject.trim(), topic: topic.trim(), difficulty, language, createdAt: new Date().toISOString(), questions: parsed.questions.map((q, i) => ({ ...q, id: `${Date.now()}-${i}`, difficulty, type: 'viva' })) } });
+  } catch (error) { return res.status(error.status || 502).json({ message: error.message || 'Could not generate questions. Please try again.' }); }
 });
 
 app.post('/api/auth/signup', async (req, res) => {
@@ -177,6 +221,91 @@ app.post('/api/quiz-history', authMiddleware, async (req, res) => {
     if (error.name === 'ValidationError' || error.name === 'CastError') return res.status(400).json({ message: 'Quiz result is invalid.' });
     return serverError(res, 'Failed to save quiz result.', error);
   }
+});
+
+app.post('/api/ai/viva-questions', authMiddleware, (req, res) => {
+  const subject = (req.body.subject || 'General Topics').trim() || 'General Topics';
+  const topic = (req.body.topic || 'core concepts').trim() || 'core concepts';
+  const difficulty = req.body.difficulty || 'Medium';
+  const language = req.body.language || 'English';
+
+  const templates = [
+    {
+      question: `Explain ${topic} in a clear and practical way for a viva presentation.`,
+      answer: `${topic} is an important concept in ${subject}. It focuses on understanding the core idea, why it matters, and how it applies in real situations.`,
+      mcq: [
+        'It defines the main purpose and real-world usage of a concept',
+        'It removes all practical examples from the topic',
+        'It ignores the importance of the subject area',
+        'It replaces technical understanding with memorization',
+      ],
+      correctMcq: 'It defines the main purpose and real-world usage of a concept',
+    },
+    {
+      question: `What are the main advantages and limitations of ${topic}?`,
+      answer: `The main advantages include better clarity, faster understanding, and improved problem solving. The limitations can include complexity and dependency on context.`,
+      mcq: [
+        'It improves clarity but may require careful trade-offs',
+        'It eliminates all complexity from the topic',
+        'It guarantees perfect performance in every situation',
+        'It removes the need for examples and reasoning',
+      ],
+      correctMcq: 'It improves clarity but may require careful trade-offs',
+    },
+    {
+      question: `Describe a real-world example where ${topic} is used effectively in ${subject}.`,
+      answer: `A practical example would show how ${topic} supports a real application, such as improving design choices, guiding decisions, or solving technical challenges.`,
+      mcq: [
+        'By explaining the concept with a relatable scenario',
+        'By removing all examples and details',
+        'By focusing only on formulas without context',
+        'By skipping the reasoning process',
+      ],
+      correctMcq: 'By explaining the concept with a relatable scenario',
+    },
+    {
+      question: `What would you say if a professor asked you to compare ${topic} with a related concept?`,
+      answer: `I would explain the similarities, differences, and when each concept is more useful, emphasizing purpose, strengths, limitations, and context of use.`,
+      mcq: [
+        'The purpose, context, and trade-offs across both approaches',
+        'The exact word count used in the answer',
+        'The amount of unrelated background information',
+        'Whether the response is delivered without examples',
+      ],
+      correctMcq: 'The purpose, context, and trade-offs across both approaches',
+    },
+    {
+      question: `How would you summarize ${topic} in 2–3 sentences for a viva answer?`,
+      answer: `${topic} is a core concept in ${subject} that helps connect theory with practical understanding. It is important because it helps students explain the idea confidently and provide examples.`,
+      mcq: [
+        'A concise definition with real-world relevance',
+        'Only the abstract theory without evidence',
+        'A long unrelated paragraph',
+        'Only one short keyword and no explanation',
+      ],
+      correctMcq: 'A concise definition with real-world relevance',
+    },
+  ];
+
+  const set = {
+    id: Date.now(),
+    subject,
+    topic,
+    difficulty,
+    language,
+    createdAt: new Date().toISOString(),
+    questions: templates.map((item, index) => ({
+      id: `${Date.now()}-${index}`,
+      question: item.question,
+      answer: item.answer,
+      mcq: item.mcq,
+      correctMcq: item.correctMcq,
+      difficulty,
+      type: 'viva',
+    })),
+  };
+
+  return res.status(201).json({ set });
 });
 
 app.get('/api/health-check', (_req, res) => {

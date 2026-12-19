@@ -9,13 +9,20 @@ async function request(endpoint, options = {}) {
       ...(options.headers || {}),
     },
     ...options,
+    signal: AbortSignal.timeout(50000),
   };
 
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
 
-  const response = await fetch(`${API_BASE_URL}${endpoint}`, config);
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}${endpoint}`, config);
+  } catch (error) {
+    if (error.name === 'TimeoutError') throw new Error('The request took too long. Check the backend and try again.');
+    throw new Error('Cannot reach the backend. Make sure its terminal is running, then try again.');
+  }
   const payload = await response.json().catch(() => ({}));
 
   if (!response.ok) {
@@ -45,4 +52,8 @@ export const api = {
     method: 'POST',
     body: JSON.stringify(payload),
   }),
+
+  chat: (messages) => request('/ai/chat', { method: 'POST', body: JSON.stringify({ messages }) }),
+
+  generateVivaQuestions: (payload) => request('/ai/viva-questions', { method: 'POST', body: JSON.stringify(payload) }),
 };

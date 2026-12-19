@@ -1,15 +1,19 @@
 import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { api } from "../api";
 
-import { generatePracticeSet, getStoredSubjects } from "../utils/vivaData";
+import { getStoredSubjects } from "../utils/vivaData";
 
 const colorMap = ["purple", "blue", "orange", "green", "pink", "indigo"];
 
 function Courses() {
+  const navigate = useNavigate();
   const [subjects, setSubjects] = useState(() => getStoredSubjects());
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("All");
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [isGenerating, setIsGenerating] = useState(false);
   const [generator, setGenerator] = useState({
     subject: "Database Normalization",
     topic: "Database Normalization",
@@ -103,22 +107,34 @@ function Courses() {
     setShowForm(true);
   };
 
-  const generateAIContent = () => {
+  const saveGeneratedSet = (generated) => {
+    let savedSets = [];
+    try {
+      const storedSets = JSON.parse(localStorage.getItem("vivaMateGeneratedSets") || "[]");
+      if (Array.isArray(storedSets)) savedSets = storedSets;
+    } catch {
+      // Discard malformed browser storage and keep the newly generated set.
+    }
+    localStorage.setItem("vivaMateGeneratedSets", JSON.stringify([generated, ...savedSets].slice(0, 8)));
+    localStorage.setItem("vivaMateLatestSet", JSON.stringify(generated));
+    navigate("/quizzes");
+  };
+
+  const generateAIContent = async () => {
     if (!generator.subject.trim() || !generator.topic.trim()) {
       window.alert("Please enter both a subject and topic to generate AI content.");
       return;
     }
 
-    const generated = generatePracticeSet(generator);
-    const savedSets = JSON.parse(localStorage.getItem("vivaMateGeneratedSets") || "[]");
-
-    localStorage.setItem(
-      "vivaMateGeneratedSets",
-      JSON.stringify([generated, ...savedSets].slice(0, 8))
-    );
-    localStorage.setItem("vivaMateLatestSet", JSON.stringify(generated));
-
-    window.alert("AI-generated viva content has been created successfully.");
+    setIsGenerating(true);
+    try {
+      const { set } = await api.generateVivaQuestions(generator);
+      saveGeneratedSet(set);
+    } catch (error) {
+      window.alert(error.message);
+    } finally {
+      setIsGenerating(false);
+    }
   };
 
   return (
@@ -215,8 +231,8 @@ function Courses() {
             Reset
           </button>
 
-          <button type="button" className="primary-button" onClick={generateAIContent}>
-            Generate AI Questions
+          <button type="button" className="primary-button" onClick={generateAIContent} disabled={isGenerating}>
+            {isGenerating ? "Generating Questions…" : "Generate AI Questions"}
           </button>
         </div>
       </section>
@@ -281,7 +297,7 @@ function Courses() {
               <div className="subject-actions">
                 <button
                   className="course-continue-button"
-                  onClick={() => {
+                  onClick={async () => {
                     const nextGenerator = {
                       subject: subject.name,
                       topic: subject.name,
@@ -289,15 +305,17 @@ function Courses() {
                       language: "English",
                     };
                     setGenerator(nextGenerator);
-                    const generated = generatePracticeSet(nextGenerator);
-                    const savedSets = JSON.parse(localStorage.getItem("vivaMateGeneratedSets") || "[]");
-                    localStorage.setItem(
-                      "vivaMateGeneratedSets",
-                      JSON.stringify([generated, ...savedSets].slice(0, 8))
-                    );
-                    localStorage.setItem("vivaMateLatestSet", JSON.stringify(generated));
-                    window.alert("Practice set prepared for this subject.");
+                    setIsGenerating(true);
+                    try {
+                      const { set } = await api.generateVivaQuestions(nextGenerator);
+                      saveGeneratedSet(set);
+                    } catch (error) {
+                      window.alert(error.message);
+                    } finally {
+                      setIsGenerating(false);
+                    }
                   }}
+                  disabled={isGenerating}
                 >
                   Generate Questions
                   <span>→</span>

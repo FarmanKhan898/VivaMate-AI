@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { api } from "../api";
 import { readStoredJSON } from "../utils/session";
 
 const initialMessages = [
@@ -31,46 +32,7 @@ function Assistant() {
     });
   }, [messages]);
 
-  const generateResponse = (question) => {
-    const value = question.toLowerCase();
-
-    if (value.includes("machine learning")) {
-      return "Machine Learning is a branch of AI that allows systems to learn patterns from data and make predictions or decisions without being explicitly programmed for every situation.";
-    }
-
-    if (
-      value.includes("study") ||
-      value.includes("schedule")
-    ) {
-      return "Try a focused study cycle: spend 25 minutes studying, take a 5-minute break, and repeat four times. Start with your most difficult subject when your energy is highest.";
-    }
-
-    if (
-      value.includes("react") ||
-      value.includes("javascript")
-    ) {
-      return "React is a JavaScript library for building user interfaces using reusable components. A React application commonly uses components, props, state, and event handling.";
-    }
-
-    if (
-      value.includes("data structure") ||
-      value.includes("dsa")
-    ) {
-      return "A data structure is a way of organizing and storing data. Common examples include arrays, linked lists, stacks, queues, trees, graphs, and hash tables.";
-    }
-
-    if (value.includes("exam") || value.includes("quiz")) {
-      return "For exam preparation, divide your syllabus into small topics, revise actively, solve practice questions, and review your mistakes instead of only rereading notes.";
-    }
-
-    if (value.includes("hello") || value.includes("hi")) {
-      return "Hello! I’m ready to help you understand concepts, create study plans, summarize topics, or practice questions.";
-    }
-
-    return "That’s a useful question. Start by breaking the topic into smaller parts, identify the main concept, and practice it with an example. You can ask me about programming, data science, exams, assignments, or study planning.";
-  };
-
-  const sendMessage = (event) => {
+  const sendMessage = async (event) => {
     event.preventDefault();
 
     const cleanInput = input.trim();
@@ -88,17 +50,23 @@ function Assistant() {
     setInput("");
     setIsTyping(true);
 
-    setTimeout(() => {
+    try {
+      const history = [...messages.filter((message) => message.id !== 1 || message.sender !== "ai"), userMessage]
+        .slice(-12)
+        .map((message) => ({ role: message.sender === "ai" ? "assistant" : "user", content: message.text }));
+      const response = await api.chat(history);
       const aiMessage = {
         id: Date.now() + 1,
         sender: "ai",
-        text: generateResponse(cleanInput),
+        text: response.answer,
         time: "Now",
       };
-
       setMessages((previous) => [...previous, aiMessage]);
+    } catch (error) {
+      setMessages((previous) => [...previous, { id: Date.now() + 1, sender: "ai", text: error.message, time: "Now" }]);
+    } finally {
       setIsTyping(false);
-    }, 900);
+    }
   };
 
   const clearChat = () => {
