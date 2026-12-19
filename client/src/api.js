@@ -51,4 +51,5 @@ export const api = {
 
   getQuizHistory: () => request('/quiz-history'),
   saveQuizAttempt: (payload) => request('/quiz-history', jsonBody('POST', payload)),
+  chat: (messages) => request('/ai/chat', jsonBody('POST', { messages })),
 };
