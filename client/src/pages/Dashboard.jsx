@@ -1,9 +1,19 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { readStoredJSON } from "../utils/session";
+import { api } from "../api";
 
 function Dashboard() {
   const navigate = useNavigate();
+  const [history, setHistory] = useState([]);
+  const [subjects, setSubjects] = useState([]);
+  const [generatedSets, setGeneratedSets] = useState([]);
+
+  useEffect(() => {
+    api.getQuizHistory().then(({ history: entries }) => setHistory(entries)).catch(() => {});
+    api.getSubjects().then(({ subjects: entries }) => setSubjects(entries)).catch(() => {});
+    api.getPracticeSets().then(({ sets }) => setGeneratedSets(sets)).catch(() => {});
+  }, []);
 
   const userName =
     localStorage.getItem("vivaMateUserName") || "Student";
@@ -38,30 +48,6 @@ function Dashboard() {
         completed: true,
       },
     ];
-  }, []);
-
-  const history = useMemo(() => {
-    try {
-      return readStoredJSON("vivaMateHistory", []);
-    } catch {
-      return [];
-    }
-  }, []);
-
-  const subjects = useMemo(() => {
-    try {
-      return readStoredJSON("vivaMateSubjects", []);
-    } catch {
-      return [];
-    }
-  }, []);
-
-  const generatedSets = useMemo(() => {
-    try {
-      return readStoredJSON("vivaMateGeneratedSets", []);
-    } catch {
-      return [];
-    }
   }, []);
 
   const completedTasks = tasks.filter((task) => task.completed).length;

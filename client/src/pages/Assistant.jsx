@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import FormattedText from "../components/FormattedText";
 import { api } from "../api";
 import { readStoredJSON } from "../utils/session";
 
@@ -173,7 +174,7 @@ function Assistant() {
                       : "ai-message"
                   }`}
                 >
-                  <p>{message.text}</p>
+                  {message.sender === "ai" ? <FormattedText text={message.text} /> : <p>{message.text}</p>}
                   <span>{message.time}</span>
                 </div>
               </div>

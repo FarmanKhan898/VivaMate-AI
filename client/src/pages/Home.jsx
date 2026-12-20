@@ -1,7 +1,13 @@
+import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+import { isUserLoggedIn } from "../utils/session";
 
 function Home() {
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (isUserLoggedIn()) navigate("/dashboard", { replace: true });
+  }, [navigate]);
 
   const features = [
     {

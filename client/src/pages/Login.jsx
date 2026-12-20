@@ -6,7 +6,7 @@ import {
 } from "react-router-dom";
 
 import { api } from "../api";
-import { isUserLoggedIn } from "../utils/session";
+import { isUserLoggedIn, saveUserSession } from "../utils/session";
 
 function Login() {
   const navigate = useNavigate();
@@ -43,12 +43,15 @@ function Login() {
       setIsSubmitting(true);
       const response = await api.login({ email: email.trim(), password });
 
-      localStorage.setItem("isLoggedIn", "true");
-      localStorage.setItem("vivaMateToken", response.token);
-      localStorage.setItem("vivaMateUserEmail", response.user.email);
-      localStorage.setItem("vivaMateUserName", response.user.name || response.user.email.split("@")[0]);
+      saveUserSession({
+        ...response,
+        user: { ...response.user, name: response.user?.name || response.user?.email?.split("@")[0] },
+      });
 
-      const destination = location.state?.from || "/dashboard";
+      const requestedPath = location.state?.from;
+      const destination = typeof requestedPath === "string" && requestedPath.startsWith("/") && !requestedPath.startsWith("//")
+        ? requestedPath
+        : "/dashboard";
       navigate(destination, { replace: true });
     } catch (requestError) {
       setError(requestError.message || "Login failed. Please try again.");
@@ -93,6 +96,9 @@ function Login() {
                 <span>✉</span>
                 <input
                   type="email"
+                  name="email"
+                  autoComplete="email"
+                  required
                   placeholder="you@example.com"
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
@@ -106,6 +112,9 @@ function Login() {
                 <span>▣</span>
                 <input
                   type={showPassword ? "text" : "password"}
+                  name="password"
+                  autoComplete="current-password"
+                  required
                   placeholder="Enter your password"
                   value={password}
                   onChange={(event) =>

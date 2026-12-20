@@ -1,107 +1,63 @@
-# VivaMate-AI
+# VivaMate AI
 
-An AI-powered study companion for students. It combines a React frontend with a Node.js/Express backend and MongoDB to help manage courses, tasks, quizzes, mock vivas, and documents — all behind a secure JWT-authenticated account.
+VivaMate is a student study companion with a React/Vite frontend, an Express API, MongoDB Atlas/local MongoDB, and optional live AI through OpenRouter.
 
----
+## Main features
 
-## How It Works
+- User sign-up and login with password hashing and JWT-protected API routes.
+- User-scoped subjects, practice sets, quiz history, and task records stored in MongoDB.
+- Viva question generation and academic chat through OpenRouter. The free router is subject to provider availability and rate limits.
+- The study workspace extracts text from PDFs (up to 30 pages), DOCX, and TXT files in the browser, then asks the AI for an explanatory summary, distinct key points, flashcards, MCQs, and viva prompts. When source notes are only question prompts, generation uses the entered subject and topic to provide standard academic explanations rather than repeating the prompt wording. Scanned PDFs use English OCR on up to three pages. Uploaded originals are stored in MongoDB GridFS per signed-in user, with download and delete support; uploads are limited to 10 MB.
 
-### Architecture
+## Requirements
 
-```
-client/          React 19 + Vite (runs on http://localhost:5173)
-backend/         Express + Mongoose (runs on http://localhost:5000)
-MongoDB          Local or remote database (default: mongodb://localhost:27017/vivamate-ai)
-```
+- Node.js 20.19+ or 22.12+
+- A MongoDB local instance or MongoDB Atlas database
+- An OpenRouter API key to enable live AI features
 
-The frontend talks to the backend via Axios (`client/src/api.js`). Every request to a protected endpoint includes a JWT stored in the browser. The backend validates the token using middleware (`backend/middleware/auth.js`) before allowing access.
+## Environment setup
 
-### Authentication Flow
+Create `backend/.env` (copy from `backend/.env.example`) and set:
 
-1. User signs up or logs in at `/signup` or `/login`.
-2. Backend hashes the password with bcryptjs, stores the user in MongoDB, and returns a JWT.
-3. The JWT is saved client-side and attached to all subsequent API requests.
-4. Protected routes (`/dashboard`, `/courses`, etc.) are wrapped in `ProtectedRoute` — unauthenticated users are redirected to `/login`.
-
-### Features & Pages
-
-| Page | Route | What it does |
-|---|---|---|
-| Home | `/` | Landing page |
-| Dashboard | `/dashboard` | Overview of activity and stats |
-| Courses | `/courses` | Add and manage subjects (Beginner / Intermediate / Advanced) |
-| Documents | `/documents` | Upload and view study documents |
-| Tasks | `/tasks` | Create tasks with title, course, due date, priority, and status |
-| Quizzes | `/quizzes` | Take AI-generated quizzes and mock vivas |
-| History | `/history` | View past quiz and viva attempts with scores |
-| Assistant | `/assistant` | AI chat assistant for study help |
-| Profile | `/profile` | View and update account details |
-
-### Data Models
-
-- **User** — name, email, hashed password
-- **Subject** — linked to a user; name, description, level
-- **Task** — title, course, description, due date, priority (Low/Medium/High), status (Pending/Completed)
-- **QuizAttempt** — subject, activity type (Quiz or Mock Viva), overall score, per-question answers and scores
-
----
-
-## Setup
-
-### Prerequisites
-
-- Node.js 20.19+ or 22.12+ (or let the launcher download it automatically)
-- MongoDB running locally, or a MongoDB Atlas connection string
-
-### Environment Variables
-
-Copy `backend/.env.example` to `backend/.env`, set `MONGO_URI` to a running local MongoDB server or Atlas deployment, and replace the sample `JWT_SECRET` with a private random secret of at least 32 characters:
-
-```
+```env
 PORT=5000
-JWT_SECRET=replace-with-a-private-random-secret-at-least-32-characters-long
-MONGO_URI=mongodb://127.0.0.1:27017/vivamate-ai
+JWT_SECRET=a-private-random-secret-at-least-32-characters-long
+MONGO_URI=mongodb+srv://USER:PASSWORD@YOUR_CLUSTER.mongodb.net/vivamate-ai
 MONGO_SERVER_SELECTION_TIMEOUT_MS=10000
+OPENROUTER_API_KEY=your-private-key
+OPENROUTER_MODEL=openrouter/free
 ```
 
----
+Keep `.env` private and never commit API keys or database credentials.
 
-## Run the Project
+## Install and run on Windows PowerShell
 
-### One-click launcher (downloads Node.js automatically if missing)
+From the repository root, install dependencies once:
 
-**Windows** — double-click `run-project.bat`
-
-**macOS / Linux:**
-```bash
-chmod +x run-project.sh
-./run-project.sh
+```powershell
+npm.cmd --prefix backend ci
+npm.cmd --prefix client ci
 ```
 
-### Manual
+Run the backend and frontend in separate terminals:
 
-Install dependencies once:
-```bash
-npm --prefix backend install
-npm --prefix client install
+```powershell
+npm.cmd --prefix backend run dev
 ```
 
-Start both services in separate terminals:
-```bash
-npm --prefix backend run dev
-npm --prefix client run dev -- --host 0.0.0.0
+```powershell
+npm.cmd --prefix client run dev
 ```
 
-The app is available at **http://localhost:5173**
+Open <http://localhost:5173>. Keep both terminals open. Do not start a second backend if port 5000 is already in use.
 
----
+## API overview
 
-## Tech Stack
+- `POST /api/ai/chat` — AI assistant (authenticated, per-user rate limited)
+- `POST /api/ai/viva-questions` — generate questions (authenticated, per-user rate limited)
+- `POST /api/ai/study-material` — generate source-grounded material (authenticated, per-user rate limited)
+- `/api/subjects` — user-scoped subject CRUD
+- `/api/practice-sets` — persist generated sets for the signed-in user
+- `/api/quiz-history` — persist and retrieve quiz attempts
 
-| Layer | Technology |
-|---|---|
-| Frontend | React 19, React Router 7, Axios, Vite |
-| Backend | Node.js, Express 4, Mongoose 8 |
-| Database | MongoDB |
-| Auth | JWT (jsonwebtoken), bcryptjs |
-| Linting | oxlint |
+AI rate limiting is currently in-memory per backend process. For a public deployment, use a shared rate-limit store and review authentication/token storage, monitoring, backups, and provider-cost controls.

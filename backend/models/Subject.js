@@ -20,8 +20,8 @@ const subjectSchema = new mongoose.Schema(
     },
     level: {
       type: String,
-      enum: ['Beginner', 'Intermediate', 'Advanced'],
-      default: 'Beginner',
+      enum: ['Easy', 'Hard', 'Beginner', 'Intermediate', 'Advanced'],
+      default: 'Easy',
     },
   },
   {

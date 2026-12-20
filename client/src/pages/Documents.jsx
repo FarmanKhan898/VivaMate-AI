@@ -1,219 +1,66 @@
-import { useMemo, useRef, useState } from "react";
-
-const STORAGE_KEY = "vivaMateDocuments";
-
-const DEMO_DOCUMENTS = [
-  {
-    id: "demo-1",
-    name: "Database Normalization.pdf",
-    subject: "Database Systems",
-    type: "PDF",
-    size: "2.40 MB",
-    status: "Ready",
-    uploadedAt: "Today",
-  },
-  {
-    id: "demo-2",
-    name: "Operating Systems Notes.pdf",
-    subject: "Operating Systems",
-    type: "PDF",
-    size: "1.80 MB",
-    status: "Ready",
-    uploadedAt: "Yesterday",
-  },
-];
+import { useEffect, useMemo, useRef, useState } from "react";
+import FormattedText from "../components/FormattedText";
+import { api } from "../api";
 
 const DEFAULT_GENERATED_SET = {
   summary: "",
   keyPoints: [],
-  flashcards: [],
   mcqs: [],
-  vivaQuestions: [],
 };
 
 function Documents() {
-  const fileInputRef = useRef(null);
   const studyFileInputRef = useRef(null);
 
-  const [documents, setDocuments] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-
-      return saved ? JSON.parse(saved) : DEMO_DOCUMENTS;
-    } catch (error) {
-      console.error("Error loading documents:", error);
-      return DEMO_DOCUMENTS;
-    }
-  });
+  const [documents, setDocuments] = useState([]);
+  const [isLoadingDocuments, setIsLoadingDocuments] = useState(true);
+  const [documentLoadError, setDocumentLoadError] = useState("");
+  const [documentLoadFailed, setDocumentLoadFailed] = useState(false);
+  const [documentReloadKey, setDocumentReloadKey] = useState(0);
 
   const [search, setSearch] = useState("");
-  const [subjectFilter, setSubjectFilter] = useState("All");
-  const [showModal, setShowModal] = useState(false);
   const [selectedDocument, setSelectedDocument] = useState(null);
-  const [selectedFile, setSelectedFile] = useState(null);
-  const [title, setTitle] = useState("");
-  const [subject, setSubject] = useState("");
-  const [error, setError] = useState("");
-  const [isUploading, setIsUploading] = useState(false);
-
-  const [studySubject, setStudySubject] = useState("");
-  const [studyTopic, setStudyTopic] = useState("");
-  const [studyContent, setStudyContent] = useState("");
+  const [studyNotes, setStudyNotes] = useState("");
+  const [studyFileText, setStudyFileText] = useState("");
   const [studyFile, setStudyFile] = useState(null);
-  const [difficulty, setDifficulty] = useState("Intermediate");
-  const [language, setLanguage] = useState("English");
+  const [studyDocumentId, setStudyDocumentId] = useState(null);
+  const [isReadingPdf, setIsReadingPdf] = useState(false);
   const [activeTab, setActiveTab] = useState("summary");
   const [isGenerating, setIsGenerating] = useState(false);
   const [generationError, setGenerationError] = useState("");
   const [generatedStudy, setGeneratedStudy] = useState(DEFAULT_GENERATED_SET);
 
-  const saveDocuments = (updatedDocuments) => {
-    setDocuments(updatedDocuments);
-
-    localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify(updatedDocuments)
-    );
-  };
-
-  const subjectOptions = useMemo(() => {
-    const uniqueSubjects = documents
-      .map((document) => document.subject)
-      .filter(Boolean);
-
-    return ["Database Systems", "Operating Systems", "Software Engineering", ...new Set(uniqueSubjects)];
-  }, [documents]);
-
-  const subjects = useMemo(() => {
-    const uniqueSubjects = documents
-      .map((document) => document.subject)
-      .filter(Boolean);
-
-    return ["All", ...new Set(uniqueSubjects)];
-  }, [documents]);
+  useEffect(() => {
+    let active = true;
+    api.getDocuments()
+      .then(({ documents: savedDocuments = [] }) => {
+        if (active) {
+          setDocuments(Array.isArray(savedDocuments) ? savedDocuments : []);
+          setDocumentLoadFailed(false);
+        }
+      })
+      .catch((loadError) => {
+        if (active) {
+          setDocuments([]);
+          setDocumentLoadError(loadError.message || "Could not load documents.");
+          setDocumentLoadFailed(true);
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoadingDocuments(false);
+      });
+    return () => { active = false; };
+  }, [documentReloadKey]);
 
   const filteredDocuments = useMemo(() => {
     const searchTerm = search.toLowerCase().trim();
-
-    return documents.filter((document) => {
-      const matchesSearch =
-        document.name.toLowerCase().includes(searchTerm) ||
-        document.subject.toLowerCase().includes(searchTerm);
-
-      const matchesSubject =
-        subjectFilter === "All" ||
-        document.subject === subjectFilter;
-
-      return matchesSearch && matchesSubject;
-    });
-  }, [documents, search, subjectFilter]);
+    return documents.filter((document) => document.name.toLowerCase().includes(searchTerm));
+  }, [documents, search]);
 
   const readyDocuments = documents.filter(
     (document) => document.status === "Ready"
   ).length;
 
-  const openModal = () => {
-    setShowModal(true);
-    setSelectedFile(null);
-    setTitle("");
-    setSubject("");
-    setError("");
-  };
-
-  const closeModal = () => {
-    if (isUploading) return;
-
-    setShowModal(false);
-    setSelectedFile(null);
-    setTitle("");
-    setSubject("");
-    setError("");
-  };
-
-  const handleFileChange = (event) => {
-    const file = event.target.files?.[0];
-
-    if (!file) return;
-
-    const allowedExtensions = [".pdf", ".docx", ".txt"];
-    const fileName = file.name.toLowerCase();
-
-    const isValidType = allowedExtensions.some((extension) =>
-      fileName.endsWith(extension)
-    );
-
-    if (!isValidType) {
-      setSelectedFile(null);
-      setError("Only PDF, DOCX, and TXT files are allowed.");
-      return;
-    }
-
-    const maxSize = 10 * 1024 * 1024;
-
-    if (file.size > maxSize) {
-      setSelectedFile(null);
-      setError("File size must be less than 10 MB.");
-      return;
-    }
-
-    setSelectedFile(file);
-    setError("");
-
-    if (!title.trim()) {
-      setTitle(file.name.replace(/\.[^/.]+$/, ""));
-    }
-  };
-
-  const handleUpload = (event) => {
-    event.preventDefault();
-
-    if (!selectedFile) {
-      setError("Please select a document.");
-      return;
-    }
-
-    if (!title.trim()) {
-      setError("Please enter a document title.");
-      return;
-    }
-
-    if (!subject.trim()) {
-      setError("Please enter a subject.");
-      return;
-    }
-
-    setError("");
-    setIsUploading(true);
-
-    setTimeout(() => {
-      const extension = selectedFile.name
-        .split(".")
-        .pop()
-        .toUpperCase();
-
-      const newDocument = {
-        id: crypto.randomUUID
-          ? crypto.randomUUID()
-          : String(Date.now()),
-        name: `${title.trim()}.${extension.toLowerCase()}`,
-        subject: subject.trim(),
-        type: extension,
-        size: `${(
-          selectedFile.size /
-          (1024 * 1024)
-        ).toFixed(2)} MB`,
-        status: "Ready",
-        uploadedAt: "Just now",
-      };
-
-      saveDocuments([newDocument, ...documents]);
-
-      setIsUploading(false);
-      closeModal();
-    }, 700);
-  };
-
-  const handleDelete = (id) => {
+  const handleDelete = async (id) => {
     const documentToDelete = documents.find(
       (document) => document.id === id
     );
@@ -226,178 +73,147 @@ function Documents() {
 
     if (!confirmed) return;
 
-    const updatedDocuments = documents.filter(
-      (document) => document.id !== id
-    );
-
-    saveDocuments(updatedDocuments);
+    try {
+      await api.deleteDocument(id);
+      setDocuments((current) => current.filter((document) => document.id !== id));
+    } catch (deleteError) {
+      setDocumentLoadError(deleteError.message || "Could not delete the document.");
+    }
   };
 
   const handleOpenDocument = (document) => {
     setSelectedDocument(document);
   };
 
-  const handleStudyFileChange = async (event) => {
+  const handleUseDocumentForStudy = async (document) => {
+    try {
+      const file = await api.getDocumentFile(document.id, document.name);
+      setStudyNotes("");
+      setStudyFileText("");
+      setGenerationError("");
+      await handleStudyFileChange({ target: { files: [file] } }, { savedDocumentId: document.id });
+      setSelectedDocument(null);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch (loadError) {
+      setDocumentLoadError(loadError.message || "Could not open the saved document.");
+    }
+  };
+
+  const handleStudyFileChange = async (event, { savedDocumentId = null } = {}) => {
     const file = event.target.files?.[0];
 
     if (!file) return;
 
-    const allowedExtensions = [".pdf", ".docx", ".txt"];
+    setStudyDocumentId(savedDocumentId);
+
+    const allowedExtensions = [".pdf"];
     const fileName = file.name.toLowerCase();
     const isValidType = allowedExtensions.some((extension) =>
       fileName.endsWith(extension)
     );
 
     if (!isValidType) {
-      setGenerationError("Only PDF, DOCX, and TXT files are allowed for study generation.");
+      setGenerationError("Choose a PDF file under 10 MB.");
       setStudyFile(null);
+      setStudyDocumentId(null);
+      setStudyFileText("");
       return;
     }
 
+    if (file.size > 10 * 1024 * 1024) {
+      setGenerationError("File size must be less than 10 MB.");
+      setStudyFile(null);
+      setStudyDocumentId(null);
+      setStudyFileText("");
+      return;
+    }
     setStudyFile(file);
+    setStudyFileText("");
     setGenerationError("");
-
-    if (fileName.endsWith(".txt")) {
-      try {
-        const text = await file.text();
-        if (!studyContent.trim()) {
-          setStudyContent(text.slice(0, 2500));
+    setIsReadingPdf(true);
+    try {
+      let extractedText = "";
+      if (fileName.endsWith(".pdf")) {
+        const pdfjsLib = await import("pdfjs-dist");
+        const { default: workerUrl } = await import("pdfjs-dist/build/pdf.worker.min.mjs?url");
+        pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
+        const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+        const pages = [];
+        let ocrWorker;
+        let ocrPages = 0;
+        try {
+          for (let pageNumber = 1; pageNumber <= Math.min(pdf.numPages, 30); pageNumber += 1) {
+            const page = await pdf.getPage(pageNumber);
+            const textContent = await page.getTextContent();
+            let pageText = textContent.items.map((item) => item.str || "").join(" ").trim();
+            if (!pageText && ocrPages < 3) {
+              if (!ocrWorker) {
+                const { createWorker } = await import("tesseract.js");
+                ocrWorker = await createWorker("eng");
+              }
+              const viewport = page.getViewport({ scale: 1.35 });
+              const canvas = document.createElement("canvas");
+              canvas.width = Math.ceil(viewport.width);
+              canvas.height = Math.ceil(viewport.height);
+              const context = canvas.getContext("2d");
+              if (!context) throw new Error("Could not prepare a scanned page for text recognition.");
+              await page.render({ canvasContext: context, viewport }).promise;
+              const { data } = await ocrWorker.recognize(canvas);
+              pageText = data.text.trim();
+              ocrPages += 1;
+              canvas.width = 0;
+              canvas.height = 0;
+            }
+            pages.push(pageText);
+          }
+        } finally {
+          if (ocrWorker) await ocrWorker.terminate();
         }
-      } catch (error) {
-        console.error("Failed to read uploaded text file:", error);
+        extractedText = pages.join("\n");
       }
-    }
+      if (!extractedText.trim()) throw new Error("No readable text was found. Try a clearer PDF scan or paste the text directly.");
+      setStudyFileText(extractedText.slice(0, 20000));
+    } catch (error) {
+      setStudyFile(null);
+      setStudyFileText("");
+      setGenerationError(error.message || "Could not read this PDF. Try a text-based PDF or paste the notes directly.");
+    } finally { setIsReadingPdf(false); }
   };
 
-  const buildGeneratedMaterial = (sourceText, topic, subjectName, level, languageChoice) => {
-    const cleanedText = sourceText
-      .replace(/\s+/g, " ")
-      .trim();
-
-    const sentences = cleanedText
-      .split(/[.!?]+/)
-      .map((sentence) => sentence.trim())
-      .filter(Boolean)
-      .slice(0, 5);
-
-    const keywordPool = cleanedText
-      .toLowerCase()
-      .replace(/[^a-z0-9\s]/g, " ")
-      .split(/\s+/)
-      .filter((word) => word.length > 4)
-      .filter((word, index, array) => array.indexOf(word) === index);
-
-    const fallbackTerms = ["core concept", "main idea", "important detail", "real-world example"];
-    const keyPoints = (sentences.length ? sentences : [
-      `${topic} is a key topic in ${subjectName}.`,
-      `Focus on the relationship between theory and practical application.`,
-      `Use examples or diagrams to strengthen your understanding.`
-    ]).map((sentence, index) => `${index + 1}. ${sentence}`);
-
-    const flashcards = (keywordPool.length ? keywordPool : ["structure", "process", "analysis", "summary"])
-      .slice(0, 4)
-      .map((term, index) => ({
-        front: `${term.charAt(0).toUpperCase() + term.slice(1)} ${index + 1}`,
-        back: `Explain this concept in the context of ${topic.toLowerCase() || subjectName.toLowerCase()}.`,
-      }));
-
-    const mcqs = [
-      {
-        question: `Which statement best reflects the central idea of ${topic || subjectName}?`,
-        options: [
-          `The topic focuses on ${keywordPool[0] || "core principles"} and practical application.`,
-          `The topic is unrelated to the subject content.`,
-          `Only memorization matters for this area.`,
-          `The topic should be ignored in revision.`,
-        ],
-        answer: `The topic focuses on ${keywordPool[0] || "core principles"} and practical application.`,
-      },
-      {
-        question: `What is the best method to revise ${topic || subjectName} at a ${level.toLowerCase()} level?`,
-        options: [
-          "Break the topic into small concepts and explain them aloud.",
-          "Skip examples and memorize one page only.",
-          "Study only the final answer without the process.",
-          "Avoid active recall and self-testing.",
-        ],
-        answer: "Break the topic into small concepts and explain them aloud.",
-      },
-      {
-        question: `Which learning strategy is most useful when preparing for a viva in ${subjectName}?`,
-        options: [
-          "Use examples, definitions, and compare-key ideas clearly.",
-          "Only repeat the assignment title.",
-          "Memorize random phrases without understanding.",
-          "Ignore practical examples.",
-        ],
-        answer: "Use examples, definitions, and compare-key ideas clearly.",
-      },
-    ];
-
-    const vivaQuestions = [
-      `Can you explain the main idea behind ${topic || subjectName} in simple terms?`,
-      `What are the most important differences between the core concepts in this topic?`,
-      `How would you apply the concept of ${topic || subjectName} to a real-world example?`,
-      `Which part of this topic would you revise first and why?`,
-    ];
-
-    const summary = `In ${languageChoice}, this study material for ${subjectName} focuses on ${topic || "the main topic"}. At a ${level.toLowerCase()} difficulty, the key idea is to understand the core concept, connect it to relevant examples, and be able to explain the process clearly during a viva or quiz.`;
-
-    return {
-      summary,
-      keyPoints: keyPoints.slice(0, 4),
-      flashcards: flashcards.slice(0, 4),
-      mcqs,
-      vivaQuestions,
-      evidence: fallbackTerms.slice(0, 2),
-    };
-  };
-
-  const handleGenerateStudyMaterial = (event) => {
+  const handleGenerateStudyMaterial = async (event) => {
     event.preventDefault();
-
-    if (!studySubject.trim()) {
-      setGenerationError("Please select or enter a subject.");
-      return;
-    }
-
-    if (!studyTopic.trim()) {
-      setGenerationError("Please add a topic or focus area.");
-      return;
-    }
-
-    const sourceText = studyContent.trim() || (studyFile ? studyFile.name : "");
-
+    const sourceText = [studyFileText.trim(), studyNotes.trim()].filter(Boolean).join("\n\n").slice(0, 20000);
     if (!sourceText) {
-      setGenerationError("Please paste notes or upload a document before generating study material.");
+      setGenerationError("Upload a PDF or paste study notes before generating.");
       return;
     }
 
     setGenerationError("");
+    setGeneratedStudy(DEFAULT_GENERATED_SET);
     setIsGenerating(true);
 
-    setTimeout(() => {
-      const generated = buildGeneratedMaterial(
-        sourceText,
-        studyTopic,
-        studySubject,
-        difficulty,
-        language
-      );
-
-      setGeneratedStudy(generated);
+    try {
+      if (studyFile && !studyDocumentId) {
+        const fileTitle = studyFile.name.replace(/\.[^.]+$/, "").trim() || "Study document";
+        const { document } = await api.uploadDocument(studyFile, { title: fileTitle });
+        setStudyDocumentId(document.id);
+        setDocuments((current) => [document, ...current.filter((item) => item.id !== document.id)]);
+        setDocumentLoadError("");
+        setDocumentLoadFailed(false);
+      }
+      const { material } = await api.generateStudyMaterial({ sourceText });
+      setGeneratedStudy(material);
       setActiveTab("summary");
-      setIsGenerating(false);
-    }, 700);
+    } catch (error) {
+      setGenerationError(error.message);
+    } finally { setIsGenerating(false); }
   };
 
   const resetStudyWorkspace = () => {
-    setStudySubject("");
-    setStudyTopic("");
-    setStudyContent("");
+    setStudyNotes("");
+    setStudyFileText("");
     setStudyFile(null);
-    setDifficulty("Intermediate");
-    setLanguage("English");
+    setStudyDocumentId(null);
     setGenerationError("");
     setGeneratedStudy(DEFAULT_GENERATED_SET);
     setActiveTab("summary");
@@ -417,20 +233,9 @@ function Documents() {
 
           <h1>My Documents</h1>
 
-          <p>
-            Upload your study material and turn it into
-            simple summaries, questions, quizzes, and
-            viva practice.
-          </p>
+          <p>Upload a PDF or paste your notes to create a summary, key points, and multiple-choice questions.</p>
         </div>
 
-        <button
-          className="documents-primary-button"
-          onClick={openModal}
-        >
-          <span>＋</span>
-          Upload Document
-        </button>
       </section>
 
       <section className="documents-hero">
@@ -447,11 +252,7 @@ function Documents() {
             Your preparation.
           </h2>
 
-          <p>
-            Upload lectures, assignments, or project
-            documents and prepare them for AI-powered
-            learning.
-          </p>
+          <p>Upload a PDF or paste your notes to create a summary, key points, and multiple-choice questions.</p>
         </div>
 
         <div className="documents-hero-art">
@@ -470,7 +271,7 @@ function Documents() {
 
           <div>
             <span>Total Documents</span>
-            <strong>{documents.length}</strong>
+            <strong>{isLoadingDocuments ? "—" : documents.length}</strong>
           </div>
         </div>
 
@@ -481,7 +282,7 @@ function Documents() {
 
           <div>
             <span>Ready for Learning</span>
-            <strong>{readyDocuments}</strong>
+            <strong>{isLoadingDocuments ? "—" : readyDocuments}</strong>
           </div>
         </div>
 
@@ -491,8 +292,8 @@ function Documents() {
           </div>
 
           <div>
-            <span>Subjects Covered</span>
-            <strong>{Math.max(subjects.length - 1, 0)}</strong>
+            <span>PDF Documents</span>
+            <strong>{isLoadingDocuments ? "—" : documents.filter((item) => item.type?.toUpperCase() === "PDF").length}</strong>
           </div>
         </div>
       </section>
@@ -500,75 +301,25 @@ function Documents() {
       <section className="study-workspace-panel">
         <div className="study-workspace-header">
           <div>
-            <span className="documents-eyebrow">AI GENERATOR</span>
+            <span className="documents-eyebrow">AI STUDY TOOL</span>
             <h2>Generate Study Material</h2>
+            <p role="note">Upload a PDF, paste study notes, or provide both. At least one source is required. PDF text is prepared in your browser; scanned PDFs use English OCR on up to three pages. Uploaded PDFs are saved in Shared Documents.</p>
           </div>
         </div>
 
         <div className="study-workspace-grid">
           <form className="study-form" onSubmit={handleGenerateStudyMaterial}>
-            <div className="study-form-row two-col">
-              <div className="documents-form-field">
-                <label htmlFor="study-subject">Subject</label>
-                <select
-                  id="study-subject"
-                  value={studySubject}
-                  onChange={(event) => setStudySubject(event.target.value)}
-                >
-                  <option value="">Choose a subject</option>
-                  {subjectOptions.map((item) => (
-                    <option key={item} value={item}>{item}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="documents-form-field">
-                <label htmlFor="study-difficulty">Difficulty</label>
-                <select
-                  id="study-difficulty"
-                  value={difficulty}
-                  onChange={(event) => setDifficulty(event.target.value)}
-                >
-                  <option value="Beginner">Beginner</option>
-                  <option value="Intermediate">Intermediate</option>
-                  <option value="Advanced">Advanced</option>
-                </select>
-              </div>
-            </div>
-
             <div className="documents-form-field">
-              <label htmlFor="study-topic">Topic</label>
-              <input
-                id="study-topic"
-                type="text"
-                placeholder="e.g. Normalization in SQL"
-                value={studyTopic}
-                onChange={(event) => setStudyTopic(event.target.value)}
-              />
-            </div>
-
-            <div className="documents-form-field">
-              <label htmlFor="study-notes">Paste study notes</label>
+              <label htmlFor="study-notes">Paste study notes (optional if you upload a PDF)</label>
               <textarea
                 id="study-notes"
                 rows="7"
                 placeholder="Paste lecture notes, textbook excerpts, or assignment material here..."
-                value={studyContent}
-                onChange={(event) => setStudyContent(event.target.value)}
+                value={studyNotes}
+                onChange={(event) => setStudyNotes(event.target.value)}
+                maxLength={20000}
               />
-            </div>
-
-            <div className="documents-form-field">
-              <label htmlFor="study-language">Language</label>
-              <select
-                id="study-language"
-                value={language}
-                onChange={(event) => setLanguage(event.target.value)}
-              >
-                <option value="English">English</option>
-                <option value="Urdu">Urdu</option>
-                <option value="Hindi">Hindi</option>
-              </select>
+              <small className="study-character-count">{studyNotes.length.toLocaleString()} / 20,000 characters</small>
             </div>
 
             <div className="study-upload-row">
@@ -576,17 +327,19 @@ function Documents() {
                 type="button"
                 className="documents-secondary-button"
                 onClick={() => studyFileInputRef.current?.click()}
+                disabled={isReadingPdf || isGenerating}
               >
-                {studyFile ? "Change File" : "Upload PDF / DOCX / TXT"}
+                {isReadingPdf ? "Reading PDF…" : studyFile ? "Change PDF" : "Upload PDF (optional if you paste notes)"}
               </button>
               <input
                 ref={studyFileInputRef}
                 type="file"
-                accept=".pdf,.docx,.txt"
+                accept=".pdf,application/pdf"
                 onChange={handleStudyFileChange}
+                disabled={isReadingPdf || isGenerating}
                 hidden
               />
-              {studyFile && <span className="study-file-name">{studyFile.name}</span>}
+              {studyFile && <span className="study-file-name">{studyFile.name}{studyDocumentId ? " · saved in Shared Documents" : " · will be saved when you generate"}</span>}
             </div>
 
             {generationError && (
@@ -601,6 +354,7 @@ function Documents() {
                 type="button"
                 className="documents-cancel-button"
                 onClick={resetStudyWorkspace}
+                disabled={isGenerating || isReadingPdf}
               >
                 Clear
               </button>
@@ -608,9 +362,9 @@ function Documents() {
               <button
                 type="submit"
                 className="documents-primary-button"
-                disabled={isGenerating}
+                disabled={isGenerating || isReadingPdf}
               >
-                {isGenerating ? "Generating..." : "Generate Study Material"}
+                {isReadingPdf ? "Reading PDF…" : isGenerating ? "Generating..." : "Generate Study Material"}
               </button>
             </div>
           </form>
@@ -621,8 +375,6 @@ function Documents() {
                 { key: "summary", label: "Summary" },
                 { key: "keyPoints", label: "Key Points" },
                 { key: "mcqs", label: "MCQs" },
-                { key: "vivaQuestions", label: "Viva" },
-                { key: "flashcards", label: "Flashcards" },
               ].map((tab) => (
                 <button
                   key={tab.key}
@@ -645,73 +397,47 @@ function Documents() {
                 {activeTab === "summary" && (
                   <div>
                     <h3>Study Summary</h3>
-                    <p>{generatedStudy.summary}</p>
+                    <FormattedText text={generatedStudy.summary} />
                   </div>
                 )}
 
                 {activeTab === "keyPoints" && (
                   <div>
                     <h3>Key Points</h3>
-                    <ul>
+                    {generatedStudy.keyPoints?.length ? <ul>
                       {generatedStudy.keyPoints.map((point) => (
-                        <li key={point}>{point}</li>
+                        <li key={point}><FormattedText text={point} /></li>
                       ))}
-                    </ul>
+                    </ul> : <p>No key points were returned. Generate the study pack again.</p>}
                   </div>
                 )}
 
                 {activeTab === "mcqs" && (
                   <div>
-                    <h3>Practice Questions</h3>
-                    <div className="study-quiz-list">
+                    <h3>MCQs</h3>
+                    {generatedStudy.mcqs?.length ? <div className="study-quiz-list">
                       {generatedStudy.mcqs.map((item, index) => (
                         <div className="study-quiz-item" key={`${item.question}-${index}`}>
-                          <strong>{index + 1}. {item.question}</strong>
+                          <div className="study-quiz-question"><span>{index + 1}.</span> <FormattedText text={item.question} /></div>
                           <ul>
-                            {item.options.map((option) => (
-                              <li key={option}>{option}</li>
+                            {item.options?.map((option, optionIndex) => (
+                              <li key={`${option}-${optionIndex}`}><FormattedText text={option} /></li>
                             ))}
                           </ul>
-                          <span className="study-answer">Answer: {item.answer}</span>
+                          <div className="study-answer">Answer: <FormattedText text={item.answer} /></div>
                         </div>
                       ))}
-                    </div>
+                    </div> : <p>No multiple-choice questions were returned. Generate the study pack again.</p>}
                   </div>
                 )}
 
-                {activeTab === "vivaQuestions" && (
-                  <div>
-                    <h3>Viva Questions</h3>
-                    <ul>
-                      {generatedStudy.vivaQuestions.map((question, index) => (
-                        <li key={question}>{index + 1}. {question}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {activeTab === "flashcards" && (
-                  <div>
-                    <h3>Flashcards</h3>
-                    <div className="study-flashcard-grid">
-                      {generatedStudy.flashcards.map((card, index) => (
-                        <div className="study-flashcard" key={`${card.front}-${index}`}>
-                          <span>Front</span>
-                          <strong>{card.front}</strong>
-                          <span>Back</span>
-                          <p>{card.back}</p>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
               </div>
             ) : (
               <div className="study-empty-state">
                 <div className="documents-empty-icon">✦</div>
                 <h3>No AI output yet</h3>
                 <p>
-                  Fill the form on the left and generate a study summary, quiz set, viva prompts, and revision cards.
+                  Upload a PDF or paste notes, then generate a summary, key points, and MCQs.
                 </p>
               </div>
             )}
@@ -731,19 +457,6 @@ function Documents() {
           />
         </div>
 
-        <select
-          className="documents-subject-filter"
-          value={subjectFilter}
-          onChange={(event) =>
-            setSubjectFilter(event.target.value)
-          }
-        >
-          {subjects.map((item) => (
-            <option key={item} value={item}>
-              {item === "All" ? "All Subjects" : item}
-            </option>
-          ))}
-        </select>
       </section>
 
       <section className="documents-list-section">
@@ -753,7 +466,7 @@ function Documents() {
               YOUR MATERIAL
             </span>
 
-            <h2>Recent Documents</h2>
+            <h2>Shared Documents</h2>
           </div>
 
           <span className="documents-count">
@@ -764,23 +477,23 @@ function Documents() {
           </span>
         </div>
 
-        {filteredDocuments.length === 0 ? (
+        {documentLoadError && !documentLoadFailed && <div className="documents-form-error" role="alert">{documentLoadError}</div>}
+        {isLoadingDocuments ? (
+          <div className="documents-empty-state"><p>Loading your documents...</p></div>
+        ) : documentLoadFailed ? (
+          <div className="documents-empty-state" role="alert">
+            <div className="documents-empty-icon">⚠</div>
+            <h3>Could not load your documents</h3>
+            <p>{documentLoadError}</p>
+            <button className="documents-secondary-button" onClick={() => { setDocumentLoadError(""); setDocumentLoadFailed(false); setIsLoadingDocuments(true); setDocumentReloadKey((key) => key + 1); }}>Try Again</button>
+          </div>
+        ) : filteredDocuments.length === 0 ? (
           <div className="documents-empty-state">
             <div className="documents-empty-icon">📄</div>
 
             <h3>No documents found</h3>
 
-            <p>
-              Upload your first study document or change
-              your search filters.
-            </p>
-
-            <button
-              className="documents-secondary-button"
-              onClick={openModal}
-            >
-              Upload Your First Document
-            </button>
+            <p>Uploaded PDFs will be listed here for your account.</p>
           </div>
         ) : (
           <div className="documents-grid">
@@ -813,9 +526,7 @@ function Documents() {
                     {document.name}
                   </h3>
 
-                  <p className="document-subject">
-                    {document.subject}
-                  </p>
+                  <p className="document-subject">{document.type} file</p>
 
                   <div className="document-meta">
                     <span>{document.size}</span>
@@ -845,154 +556,6 @@ function Documents() {
         )}
       </section>
 
-      {showModal && (
-        <div
-          className="documents-modal-overlay"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) {
-              closeModal();
-            }
-          }}
-        >
-          <div
-            className="documents-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="upload-document-title"
-          >
-            <div className="documents-modal-header">
-              <div>
-                <span className="documents-eyebrow">
-                  STUDY MATERIAL
-                </span>
-
-                <h2 id="upload-document-title">
-                  Upload Document
-                </h2>
-
-                <p>
-                  Add your notes or lecture material to
-                  your learning library.
-                </p>
-              </div>
-
-              <button
-                className="documents-modal-close"
-                onClick={closeModal}
-                disabled={isUploading}
-                aria-label="Close upload modal"
-              >
-                ×
-              </button>
-            </div>
-
-            <form
-              className="documents-upload-form"
-              onSubmit={handleUpload}
-            >
-              <button
-                type="button"
-                className={`documents-drop-zone ${
-                  selectedFile ? "has-file" : ""
-                }`}
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <div className="documents-upload-icon">
-                  {selectedFile ? "✓" : "↑"}
-                </div>
-
-                {selectedFile ? (
-                  <>
-                    <strong>{selectedFile.name}</strong>
-                    <span>
-                      Click to choose a different file
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <strong>
-                      Choose a document to upload
-                    </strong>
-
-                    <span>
-                      PDF, DOCX, or TXT • Maximum 10 MB
-                    </span>
-                  </>
-                )}
-              </button>
-
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".pdf,.docx,.txt"
-                onChange={handleFileChange}
-                hidden
-              />
-
-              <div className="documents-form-field">
-                <label htmlFor="document-title">
-                  Document Title
-                </label>
-
-                <input
-                  id="document-title"
-                  type="text"
-                  placeholder="e.g. Database Normalization"
-                  value={title}
-                  onChange={(event) =>
-                    setTitle(event.target.value)
-                  }
-                />
-              </div>
-
-              <div className="documents-form-field">
-                <label htmlFor="document-subject">
-                  Subject
-                </label>
-
-                <input
-                  id="document-subject"
-                  type="text"
-                  placeholder="e.g. Database Systems"
-                  value={subject}
-                  onChange={(event) =>
-                    setSubject(event.target.value)
-                  }
-                />
-              </div>
-
-              {error && (
-                <div className="documents-form-error">
-                  <span>!</span>
-                  {error}
-                </div>
-              )}
-
-              <div className="documents-modal-actions">
-                <button
-                  type="button"
-                  className="documents-cancel-button"
-                  onClick={closeModal}
-                  disabled={isUploading}
-                >
-                  Cancel
-                </button>
-
-                <button
-                  type="submit"
-                  className="documents-primary-button"
-                  disabled={isUploading}
-                >
-                  {isUploading
-                    ? "Uploading..."
-                    : "Upload Document"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
       {selectedDocument && (
         <div
           className="documents-modal-overlay"
@@ -1005,18 +568,18 @@ function Documents() {
               <div>
                 <span className="documents-eyebrow">DOCUMENT DETAILS</span>
                 <h2 id="document-details-title">{selectedDocument.name}</h2>
-                <p>Use these details to set up a study session. Add the source notes in the workspace to generate materials.</p>
+                <p>This uploaded PDF is saved in your Shared Documents.</p>
               </div>
               <button className="documents-modal-close" onClick={() => setSelectedDocument(null)} aria-label="Close document details">×</button>
             </div>
             <div className="documents-meta">
-              <span>Subject: {selectedDocument.subject}</span>
               <span>Type: {selectedDocument.type}</span>
               <span>Size: {selectedDocument.size}</span>
               <span>Added: {selectedDocument.uploadedAt}</span>
             </div>
             <div className="documents-modal-actions">
-              <button className="documents-primary-button" onClick={() => { setStudySubject(selectedDocument.subject); setStudyTopic(selectedDocument.name.replace(/\.[^.]+$/, "")); setStudyContent(""); setSelectedDocument(null); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Use as Study Topic</button>
+              <button className="documents-secondary-button" onClick={() => api.downloadDocument(selectedDocument.id, selectedDocument.name).catch((downloadError) => setDocumentLoadError(downloadError.message))}>Download Original</button>
+              <button className="documents-primary-button" onClick={() => handleUseDocumentForStudy(selectedDocument)} disabled={selectedDocument.type?.toUpperCase() !== "PDF"}>Prepare from this PDF</button>
             </div>
           </div>
         </div>

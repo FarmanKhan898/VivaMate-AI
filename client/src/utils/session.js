@@ -1,6 +1,7 @@
 export const SESSION_KEYS = {
   isLoggedIn: "isLoggedIn",
   token: "vivaMateToken",
+  userId: "vivaMateUserId",
   userName: "vivaMateUserName",
   userEmail: "vivaMateUserEmail",
   university: "vivaMateUniversity",
@@ -14,8 +15,11 @@ export const SESSION_KEYS = {
 
 function isTokenExpired(token) {
   try {
-    const payload = JSON.parse(atob(token.split(".")[1]));
-    return payload.exp * 1000 < Date.now();
+    const encodedPayload = token.split(".")[1];
+    if (!encodedPayload) return true;
+    const base64 = encodedPayload.replace(/-/g, "+").replace(/_/g, "/");
+    const payload = JSON.parse(atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "=")));
+    return typeof payload.exp !== "number" || payload.exp * 1000 <= Date.now();
   } catch {
     return true;
   }
@@ -23,12 +27,28 @@ function isTokenExpired(token) {
 
 export function isUserLoggedIn() {
   const token = localStorage.getItem(SESSION_KEYS.token);
-  if (!token || localStorage.getItem(SESSION_KEYS.isLoggedIn) !== "true") return false;
+  if (!token) return false;
   if (isTokenExpired(token)) {
     clearUserSession();
     return false;
   }
   return true;
+}
+
+export function saveUserSession({ token, user }) {
+  if (!token || !user?.email) {
+    throw new Error("The server did not return a valid sign-in session. Please try again.");
+  }
+
+  localStorage.setItem(SESSION_KEYS.isLoggedIn, "true");
+  localStorage.setItem(SESSION_KEYS.token, token);
+  if (user.id) localStorage.setItem(SESSION_KEYS.userId, user.id);
+  localStorage.setItem(SESSION_KEYS.userEmail, user.email);
+  if (user.name) localStorage.setItem(SESSION_KEYS.userName, user.name);
+}
+
+export function updateStoredUserId(user) {
+  if (user?.id) localStorage.setItem(SESSION_KEYS.userId, user.id);
 }
 
 export function readStoredJSON(key, fallback) {

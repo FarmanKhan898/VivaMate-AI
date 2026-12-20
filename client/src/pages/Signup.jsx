@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import { api } from "../api";
-import { isUserLoggedIn } from "../utils/session";
+import { isUserLoggedIn, saveUserSession } from "../utils/session";
 
 function Signup() {
   const navigate = useNavigate();
@@ -70,10 +70,7 @@ function Signup() {
         password: formData.password,
       });
 
-      localStorage.setItem("isLoggedIn", "true");
-      localStorage.setItem("vivaMateToken", response.token);
-      localStorage.setItem("vivaMateUserName", response.user.name);
-      localStorage.setItem("vivaMateUserEmail", response.user.email);
+      saveUserSession(response);
 
       navigate("/dashboard", { replace: true });
     } catch (requestError) {
@@ -120,6 +117,9 @@ function Signup() {
                 <input
                   type="text"
                   name="name"
+                  autoComplete="name"
+                  maxLength={100}
+                  required
                   placeholder="Muhammad Farman"
                   value={formData.name}
                   onChange={handleChange}
@@ -134,6 +134,8 @@ function Signup() {
                 <input
                   type="email"
                   name="email"
+                  autoComplete="email"
+                  required
                   placeholder="you@example.com"
                   value={formData.email}
                   onChange={handleChange}
@@ -148,6 +150,10 @@ function Signup() {
                 <input
                   type={showPassword ? "text" : "password"}
                   name="password"
+                  autoComplete="new-password"
+                  minLength={6}
+                  maxLength={128}
+                  required
                   placeholder="At least 6 characters"
                   value={formData.password}
                   onChange={handleChange}
@@ -171,6 +177,10 @@ function Signup() {
                 <input
                   type={showPassword ? "text" : "password"}
                   name="confirmPassword"
+                  autoComplete="new-password"
+                  minLength={6}
+                  maxLength={128}
+                  required
                   placeholder="Repeat your password"
                   value={formData.confirmPassword}
                   onChange={handleChange}

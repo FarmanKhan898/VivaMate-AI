@@ -2,33 +2,59 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 
-import { getStoredSubjects } from "../utils/vivaData";
-
 const colorMap = ["purple", "blue", "orange", "green", "pink", "indigo"];
 
 function Courses() {
   const navigate = useNavigate();
-  const [subjects, setSubjects] = useState(() => getStoredSubjects());
+  const [subjects, setSubjects] = useState([]);
+  const [isLoadingSubjects, setIsLoadingSubjects] = useState(true);
+  const [subjectsError, setSubjectsError] = useState("");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("All");
   const [showForm, setShowForm] = useState(false);
-  const [editingId, setEditingId] = useState(null);
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [generator, setGenerator] = useState({
-    subject: "Database Normalization",
-    topic: "Database Normalization",
-    difficulty: "Medium",
-    language: "English",
-  });
+  const [deletingSubjectId, setDeletingSubjectId] = useState(null);
   const [subjectForm, setSubjectForm] = useState({
     name: "",
     description: "",
-    level: "Beginner",
+    level: "Easy",
   });
 
   useEffect(() => {
-    localStorage.setItem("vivaMateSubjects", JSON.stringify(subjects));
-  }, [subjects]);
+    let active = true;
+    (async () => {
+      try {
+        const { subjects: saved } = await api.getSubjects();
+        if (!active) return;
+        if (saved.length) {
+          setSubjects(saved.map((subject) => ({ ...subject, level: subject.level === "Hard" || subject.level === "Advanced" ? "Hard" : "Easy" })));
+          const userKey = localStorage.getItem("vivaMateUserId") || localStorage.getItem("vivaMateUserEmail") || "current-user";
+          localStorage.setItem(`vivaMateSubjectsMigrated:${userKey}`, "true");
+        } else {
+          const userKey = localStorage.getItem("vivaMateUserId") || localStorage.getItem("vivaMateUserEmail") || "current-user";
+          const migrationKey = `vivaMateSubjectsMigrated:${userKey}`;
+          const legacyValue = localStorage.getItem("vivaMateSubjects");
+          let legacy = [];
+          if (legacyValue && localStorage.getItem(migrationKey) !== "true") {
+            try {
+              const parsed = JSON.parse(legacyValue);
+              legacy = Array.isArray(parsed) ? parsed : [];
+            } catch { legacy = []; }
+          }
+          const migrated = [];
+          for (const item of legacy) {
+            const normalizedItem = { ...item, level: item.level === "Hard" || item.level === "Advanced" ? "Hard" : "Easy" };
+            try { migrated.push((await api.createSubject(normalizedItem)).subject); } catch { /* Skip duplicates. */ }
+          }
+          if (active) {
+            setSubjects(migrated.map((subject) => ({ ...subject, level: subject.level === "Hard" ? "Hard" : "Easy" })));
+            localStorage.setItem(migrationKey, "true");
+          }
+        }
+      } catch (error) { if (active) setSubjectsError(error.message); }
+      finally { if (active) setIsLoadingSubjects(false); }
+    })();
+    return () => { active = false; };
+  }, []);
 
   const filteredSubjects = useMemo(() => {
     return subjects.filter((subject) => {
@@ -48,107 +74,41 @@ function Courses() {
   };
 
   const resetSubjectForm = () => {
-    setSubjectForm({ name: "", description: "", level: "Beginner" });
-    setEditingId(null);
+    setSubjectForm({ name: "", description: "", level: "Easy" });
     setShowForm(false);
   };
 
-  const saveSubject = (event) => {
+  const saveSubject = async (event) => {
     event.preventDefault();
 
     if (!subjectForm.name.trim()) {
-      window.alert("Please enter a subject name.");
+      window.alert("Please enter a course name.");
       return;
     }
 
-    if (editingId) {
-      setSubjects((previous) =>
-        previous.map((subject) =>
-          subject.id === editingId
-            ? {
-                ...subject,
-                name: subjectForm.name.trim(),
-                description: subjectForm.description.trim() || "No description yet.",
-                level: subjectForm.level,
-              }
-            : subject
-        )
-      );
-    } else {
-      setSubjects((previous) => [
-        {
-          id: Date.now(),
-          name: subjectForm.name.trim(),
-          description: subjectForm.description.trim() || "No description yet.",
-          level: subjectForm.level,
-        },
-        ...previous,
-      ]);
-    }
-
-    resetSubjectForm();
+    const payload = { name: subjectForm.name.trim(), description: subjectForm.description.trim(), level: subjectForm.level };
+    try {
+      const result = await api.createSubject(payload);
+      const subject = result.subject;
+      setSubjects((previous) => [{ ...subject, level: subject.level === "Hard" ? "Hard" : "Easy" }, ...previous]);
+      resetSubjectForm();
+    } catch (error) { window.alert(error.message); }
   };
 
-  const deleteSubject = (id) => {
-    const shouldDelete = window.confirm("Delete this subject and its study content?");
+  const deleteSubject = async (subject) => {
+    if (deletingSubjectId) return;
+    const shouldDelete = window.confirm(`Permanently remove “${subject.name}” from My Courses? This cannot be undone.`);
 
     if (!shouldDelete) return;
 
-    setSubjects((previous) => previous.filter((subject) => subject.id !== id));
-  };
-
-  const openEditForm = (subject) => {
-    setEditingId(subject.id);
-    setSubjectForm({
-      name: subject.name,
-      description: subject.description,
-      level: subject.level,
-    });
-    setShowForm(true);
-  };
-
-  const saveGeneratedSet = (generated) => {
-    let savedSets = [];
+    setDeletingSubjectId(subject.id);
     try {
-      const storedSets = JSON.parse(localStorage.getItem("vivaMateGeneratedSets") || "[]");
-      if (Array.isArray(storedSets)) savedSets = storedSets;
-    } catch {
-      // Discard malformed browser storage and keep the newly generated set.
-    }
-    localStorage.setItem("vivaMateGeneratedSets", JSON.stringify([generated, ...savedSets].slice(0, 8)));
-    localStorage.setItem("vivaMateLatestSet", JSON.stringify(generated));
-    navigate("/quizzes");
-  };
-
-  const buildGenerationRequest = (settings) => {
-    let existingSets = [];
-    try {
-      const stored = JSON.parse(localStorage.getItem("vivaMateGeneratedSets") || "[]");
-      if (Array.isArray(stored)) existingSets = stored;
-    } catch { /* Ignore damaged practice history. */ }
-    const subjectSets = existingSets.filter((set) => set.subject?.trim().toLowerCase() === settings.subject.trim().toLowerCase());
-    return {
-      ...settings,
-      avoidQuestions: subjectSets.length < 3
-        ? subjectSets.flatMap((set) => (set.questions || []).map((question) => question.question)).slice(0, 20)
-        : [],
-    };
-  };
-
-  const generateAIContent = async () => {
-    if (!generator.subject.trim() || !generator.topic.trim()) {
-      window.alert("Please enter both a subject and topic to generate AI content.");
-      return;
-    }
-
-    setIsGenerating(true);
-    try {
-      const { set } = await api.generateVivaQuestions(buildGenerationRequest(generator));
-      saveGeneratedSet(set);
+      await api.deleteSubject(subject.id);
+      setSubjects((previous) => previous.filter((item) => item.id !== subject.id));
     } catch (error) {
-      window.alert(error.message);
+      window.alert(error.message || "Could not remove this subject.");
     } finally {
-      setIsGenerating(false);
+      setDeletingSubjectId(null);
     }
   };
 
@@ -157,114 +117,32 @@ function Courses() {
       <section className="page-intro-row">
         <div>
           <span className="page-eyebrow">YOUR LEARNING LIBRARY</span>
-          <h2>Manage your subjects</h2>
-          <p>Create topics, prepare viva prompts, and generate study material.</p>
+          <h2>Manage your courses</h2>
+          <p>Add and organize your courses. You can remove a course whenever you need.</p>
         </div>
 
         <button className="primary-button" onClick={() => setShowForm(true)}>
           <span>+</span>
-          Add Subject
+          Add Course
         </button>
       </section>
 
-      <section className="viva-generator-panel">
-        <div className="generator-heading">
-          <div>
-            <span className="page-eyebrow">AI GENERATOR</span>
-            <h3>Create viva practice content</h3>
-          </div>
-        </div>
-
-        <div className="generator-grid">
-          <label>
-            Subject
-            <input
-              type="text"
-              value={generator.subject}
-              onChange={(event) =>
-                setGenerator((previous) => ({ ...previous, subject: event.target.value }))
-              }
-              placeholder="Database Normalization"
-            />
-          </label>
-
-          <label>
-            Topic
-            <input
-              type="text"
-              value={generator.topic}
-              onChange={(event) =>
-                setGenerator((previous) => ({ ...previous, topic: event.target.value }))
-              }
-              placeholder="Normalization forms"
-            />
-          </label>
-
-          <label>
-            Difficulty
-            <select
-              value={generator.difficulty}
-              onChange={(event) =>
-                setGenerator((previous) => ({ ...previous, difficulty: event.target.value }))
-              }
-            >
-              <option>Easy</option>
-              <option>Medium</option>
-              <option>Hard</option>
-            </select>
-          </label>
-
-          <label>
-            Language
-            <select
-              value={generator.language}
-              onChange={(event) =>
-                setGenerator((previous) => ({ ...previous, language: event.target.value }))
-              }
-            >
-              <option>English</option>
-              <option>Simple English</option>
-              <option>Urdu</option>
-              <option>Roman Urdu</option>
-            </select>
-          </label>
-        </div>
-
-        <div className="generator-actions">
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={() =>
-              setGenerator({
-                subject: "",
-                topic: "",
-                difficulty: "Medium",
-                language: "English",
-              })
-            }
-          >
-            Reset
-          </button>
-
-          <button type="button" className="primary-button" onClick={generateAIContent} disabled={isGenerating}>
-            {isGenerating ? "Generating Questions…" : "Generate AI Questions"}
-          </button>
-        </div>
-      </section>
+      {isLoadingSubjects && <p role="status">Loading your courses…</p>}
+      {subjectsError && <p role="alert">Could not load your courses: {subjectsError}</p>}
 
       <section className="course-toolbar">
         <div className="page-search-box">
           <span>⌕</span>
           <input
             type="text"
-            placeholder="Search subjects..."
+            placeholder="Search courses..."
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
         </div>
 
         <div className="filter-tabs">
-          {["All", "Beginner", "Intermediate", "Advanced"].map((item) => (
+          {["All", "Easy", "Hard"].map((item) => (
             <button
               key={item}
               className={filter === item ? "active" : ""}
@@ -281,14 +159,7 @@ function Courses() {
           <article className="course-card" key={subject.id}>
             <div className={`course-card-cover ${colorMap[index % colorMap.length]}`}>
               <div className="course-card-cover-top">
-                <span className="course-code">{subject.level.slice(0, 2).toUpperCase()}</span>
-                <button
-                  className="course-more-button"
-                  onClick={() => openEditForm(subject)}
-                  title="Edit subject"
-                >
-                  ✎
-                </button>
+                <span className="course-code">{subject.level.slice(0, 1).toUpperCase()}</span>
               </div>
 
               <div className="large-course-icon">{subject.name.slice(0, 2).toUpperCase()}</div>
@@ -300,47 +171,22 @@ function Courses() {
               <h3>{subject.name}</h3>
               <p>{subject.description}</p>
 
-              <div className="course-progress-header">
-                <span>Ready for viva prep</span>
-                <strong>AI</strong>
-              </div>
-
-              <div className="course-progress-bar">
-                <span style={{ width: "78%" }} />
-              </div>
-
               <div className="subject-actions">
                 <button
+                  type="button"
                   className="course-continue-button"
-                  onClick={async () => {
-                    const nextGenerator = {
-                      subject: subject.name,
-                      topic: subject.name,
-                      difficulty: "Medium",
-                      language: "English",
-                    };
-                    setGenerator(nextGenerator);
-                    setIsGenerating(true);
-                    try {
-                      const { set } = await api.generateVivaQuestions(buildGenerationRequest(nextGenerator));
-                      saveGeneratedSet(set);
-                    } catch (error) {
-                      window.alert(error.message);
-                    } finally {
-                      setIsGenerating(false);
-                    }
-                  }}
-                  disabled={isGenerating}
+                  onClick={() => navigate("/quizzes", { state: { course: subject } })}
                 >
-                  Generate Questions
+                  Start Quiz
                   <span>→</span>
                 </button>
-
                 <button
                   type="button"
                   className="delete-task-button"
-                  onClick={() => deleteSubject(subject.id)}
-                  title="Delete subject"
+                  onClick={() => deleteSubject(subject)}
+                  disabled={deletingSubjectId === subject.id}
+                  title={deletingSubjectId === subject.id ? "Removing subject…" : "Permanently remove subject"}
+                  aria-label={`Permanently remove ${subject.name}`}
                 >
                   ×
                 </button>
@@ -354,7 +200,7 @@ function Courses() {
         <div className="empty-state">
           <div>⌕</div>
           <h3>No subjects found</h3>
-          <p>Create a new subject and generate viva content.</p>
+          <p>Add a course to start building your learning library.</p>
         </div>
       )}
 
@@ -363,8 +209,8 @@ function Courses() {
           <div className="modal-card" onClick={(event) => event.stopPropagation()}>
             <div className="modal-heading">
               <div>
-                <span className="page-eyebrow">SUBJECT SETUP</span>
-                <h3>{editingId ? "Edit Subject" : "Create Subject"}</h3>
+                <span className="page-eyebrow">COURSE SETUP</span>
+                <h3>Add Course</h3>
               </div>
 
               <button className="modal-close" onClick={resetSubjectForm}>×</button>
@@ -372,7 +218,7 @@ function Courses() {
 
             <form className="modal-form" onSubmit={saveSubject}>
               <label>
-                Subject name
+                Course name
                 <input
                   type="text"
                   name="name"
@@ -396,9 +242,8 @@ function Courses() {
               <label>
                 Level
                 <select name="level" value={subjectForm.level} onChange={handleSubjectChange}>
-                  <option>Beginner</option>
-                  <option>Intermediate</option>
-                  <option>Advanced</option>
+                  <option>Easy</option>
+                  <option>Hard</option>
                 </select>
               </label>
 
@@ -407,7 +252,7 @@ function Courses() {
                   Cancel
                 </button>
                 <button type="submit" className="primary-button">
-                  {editingId ? "Save Changes" : "Create Subject"}
+                  Add Course
                 </button>
               </div>
             </form>
