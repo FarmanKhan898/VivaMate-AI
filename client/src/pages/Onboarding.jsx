@@ -2,6 +2,9 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { ArrowRightIcon, CheckIcon, LogoMark } from "../components/Icons";
+import { useAuth } from "../hooks/useAuth";
+import { apiRequest } from "../services/api";
+import { getSubjects, createSubject } from "../services/studyService";
 
 const steps = [
   {
@@ -37,13 +40,16 @@ const subjectOptions = [
 
 function Onboarding() {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [stepIndex, setStepIndex] = useState(0);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [form, setForm] = useState({
     university: "",
     program: "",
     semester: "6th Semester",
     goals: "Viva preparation",
-    subjects: ["Database Systems"],
+    subjects: [],
     language: "English",
   });
 
@@ -60,18 +66,37 @@ function Onboarding() {
     });
   };
 
-  const nextStep = () => {
+  const nextStep = async () => {
     if (stepIndex < steps.length - 1) {
       setStepIndex((value) => value + 1);
       return;
     }
-
-    localStorage.setItem("vivaMateOnboardingComplete", "true");
-    navigate("/dashboard", { replace: true });
+    setIsSaving(true);
+    setSaveError("");
+    try {
+      await apiRequest("/profile", {
+        method: "PATCH",
+        body: { name: user?.name || "Student", email: user?.email || "", university: form.university, program: form.program, semester: form.semester },
+      });
+      const existingSubjects = await getSubjects();
+      for (const subject of form.subjects) {
+        if (!existingSubjects.some((item) => item.name.toLowerCase() === subject.toLowerCase())) {
+          await createSubject({ name: subject, level: "Beginner" });
+        }
+      }
+      const preferencesKey = `vivaMatePreferences:${user?.id || "guest"}`;
+      localStorage.setItem(preferencesKey, JSON.stringify({ language: form.language, studyFocus: form.goals }));
+      localStorage.setItem(`vivaMateOnboardingComplete:${user?.id || "guest"}`, "true");
+      navigate("/dashboard", { replace: true });
+    } catch (error) {
+      setSaveError(error.message || "Your setup could not be saved. Please try again.");
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const skip = () => {
-    localStorage.setItem("vivaMateOnboardingComplete", "true");
+    localStorage.setItem(`vivaMateOnboardingComplete:${user?.id || "guest"}`, "skipped");
     navigate("/dashboard", { replace: true });
   };
 
@@ -103,6 +128,8 @@ function Onboarding() {
             <h1>{currentStep.title}</h1>
             <p>{currentStep.description}</p>
           </div>
+
+          {saveError && <div className="form-error" role="alert">{saveError}</div>}
 
           {stepIndex === 0 && (
             <div className="onboarding-hero">
@@ -187,8 +214,8 @@ function Onboarding() {
             <button type="button" className="secondary-button" onClick={() => setStepIndex((value) => Math.max(value - 1, 0))} disabled={stepIndex === 0}>
               Back
             </button>
-            <button type="button" className="primary-button" onClick={nextStep}>
-              {stepIndex === steps.length - 1 ? "Go to Dashboard" : "Continue"}
+            <button type="button" className="primary-button" onClick={nextStep} disabled={isSaving}>
+              {isSaving ? "Saving setup…" : stepIndex === steps.length - 1 ? "Go to Dashboard" : "Continue"}
               <span><ArrowRightIcon size={14} /></span>
             </button>
           </div>

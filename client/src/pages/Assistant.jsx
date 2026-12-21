@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { readStoredJSON } from "../utils/session";
+import { apiRequest } from "../services/api";
+import { useAuth } from "../hooks/useAuth";
+import MarkdownMessage from "../components/MarkdownMessage";
 
 import {
   ArrowRightIcon,
@@ -17,105 +19,114 @@ const initialMessages = [
 ];
 
 function Assistant() {
-  const [messages, setMessages] = useState(() => {
-    return readStoredJSON("vivaMateChatMessages", initialMessages);
-  });
+  const { user } = useAuth();
+  const [messages, setMessages] = useState(initialMessages);
+  const [conversationId, setConversationId] = useState(null);
 
   const [input, setInput] = useState("");
   const [isTyping, setIsTyping] = useState(false);
+  const [aiStatus, setAiStatus] = useState("checking");
 
   const messagesEndRef = useRef(null);
 
   useEffect(() => {
-    localStorage.setItem(
-      "vivaMateChatMessages",
-      JSON.stringify(messages)
-    );
-
     messagesEndRef.current?.scrollIntoView({
       behavior: "smooth",
     });
   }, [messages]);
 
-  const generateResponse = (question) => {
-    const value = question.toLowerCase();
+  useEffect(() => {
+    let active = true;
+    apiRequest("/conversations")
+      .then(({ conversations = [] }) => {
+        if (!active) return;
+        if (conversations.length) {
+          const latest = conversations[0];
+          setConversationId(latest.id);
+          setMessages(latest.messages.map((item, index) => ({ id: `${latest.id}-${index}`, sender: item.role === "user" ? "user" : "ai", text: item.content, time: new Date(item.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) })));
+          return;
+        }
+        const legacyKey = `vivaMateChatMessages:${user?.id || "guest"}`;
+        let legacyMessages = [];
+        try { legacyMessages = JSON.parse(localStorage.getItem(legacyKey) || "[]"); } catch { /* Ignore damaged legacy browser data. */ }
+        const validMessages = Array.isArray(legacyMessages) ? legacyMessages.filter((item) => ['user', 'ai'].includes(item.sender) && typeof item.text === "string" && item.text.trim() && !item.retryText).slice(-100) : [];
+        if (!validMessages.length) return;
+        return apiRequest("/conversations", { method: "POST", body: { messages: validMessages.map((item) => ({ role: item.sender === "user" ? "user" : "assistant", content: item.text })) } })
+          .then(({ conversation }) => {
+            if (!active) return;
+            setConversationId(conversation.id);
+            setMessages(conversation.messages.map((item, index) => ({ id: `${conversation.id}-${index}`, sender: item.role === "user" ? "user" : "ai", text: item.content, time: "Earlier" })));
+            localStorage.removeItem(legacyKey);
+          });
+      })
+      .catch(() => {})
+    return () => { active = false; };
+  }, [user?.id]);
 
-    if (value.includes("machine learning")) {
-      return "Machine Learning is a branch of AI that allows systems to learn patterns from data and make predictions or decisions without being explicitly programmed for every situation.";
-    }
+  useEffect(() => {
+    let active = true;
+    apiRequest("/health")
+      .then((status) => active && setAiStatus(status.aiConfigured ? "ready" : "missing-key"))
+      .catch(() => active && setAiStatus("offline"));
+    return () => { active = false; };
+  }, []);
 
-    if (
-      value.includes("study") ||
-      value.includes("schedule")
-    ) {
-      return "Try a focused study cycle: spend 25 minutes studying, take a 5-minute break, and repeat four times. Start with your most difficult subject when your energy is highest.";
-    }
+  const sendMessage = async (event, retryText = "") => {
+    event?.preventDefault();
 
-    if (
-      value.includes("react") ||
-      value.includes("javascript")
-    ) {
-      return "React is a JavaScript library for building user interfaces using reusable components. A React application commonly uses components, props, state, and event handling.";
-    }
-
-    if (
-      value.includes("data structure") ||
-      value.includes("dsa")
-    ) {
-      return "A data structure is a way of organizing and storing data. Common examples include arrays, linked lists, stacks, queues, trees, graphs, and hash tables.";
-    }
-
-    if (value.includes("exam") || value.includes("quiz")) {
-      return "For exam preparation, divide your syllabus into small topics, revise actively, solve practice questions, and review your mistakes instead of only rereading notes.";
-    }
-
-    if (value.includes("hello") || value.includes("hi")) {
-      return "Hello! I’m ready to help you understand concepts, create study plans, summarize topics, or practice questions.";
-    }
-
-    return "That’s a useful question. Start by breaking the topic into smaller parts, identify the main concept, and practice it with an example. You can ask me about programming, data science, exams, assignments, or study planning.";
-  };
-
-  const sendMessage = (event) => {
-    event.preventDefault();
-
-    const cleanInput = input.trim();
+    const cleanInput = (retryText || input).trim();
 
     if (!cleanInput || isTyping) return;
+    const messageIdBase = messages.length + 1;
 
     const userMessage = {
-      id: Date.now(),
+      id: messageIdBase,
       sender: "user",
       text: cleanInput,
       time: "Now",
     };
 
-    setMessages((previous) => [...previous, userMessage]);
-    setInput("");
+    if (!retryText) setMessages((previous) => [...previous, userMessage]);
+    if (!retryText) setInput("");
     setIsTyping(true);
 
-    setTimeout(() => {
+    try {
+      const result = await apiRequest("/ai/chat", {
+        method: "POST",
+        body: { message: cleanInput, conversationId },
+      });
+      if (result.conversationId) setConversationId(result.conversationId);
       const aiMessage = {
-        id: Date.now() + 1,
+        id: messageIdBase + 1,
         sender: "ai",
-        text: generateResponse(cleanInput),
+        text: result.reply,
         time: "Now",
       };
-
-      setMessages((previous) => [...previous, aiMessage]);
+      setMessages((previous) => [...previous.filter((item) => item.retryText !== cleanInput), aiMessage]);
+    } catch (error) {
+      setMessages((previous) => [...previous, {
+        id: messageIdBase + 1,
+        sender: "ai",
+        text: error.message || "The AI service is unavailable right now. Please try again later.",
+        time: "Now",
+        retryText: cleanInput,
+      }]);
+    } finally {
       setIsTyping(false);
-    }, 900);
+    }
   };
 
-  const clearChat = () => {
+  const clearChat = async () => {
     const shouldClear = window.confirm(
       "Clear the complete conversation?"
     );
 
     if (!shouldClear) return;
-
-    setMessages(initialMessages);
-    localStorage.removeItem("vivaMateChatMessages");
+    try {
+      if (conversationId) await apiRequest(`/conversations/${conversationId}`, { method: "DELETE" });
+      setConversationId(null);
+      setMessages(initialMessages);
+    } catch (error) { window.alert(error.message || "The conversation could not be cleared."); }
   };
 
   const suggestedQuestions = [
@@ -137,9 +148,9 @@ function Assistant() {
           </p>
         </div>
 
-        <div className="assistant-status">
+        <div className={`assistant-status ${aiStatus !== "ready" && aiStatus !== "checking" ? "assistant-status-offline" : ""}`}>
           <span />
-          AI Assistant Online
+          {aiStatus === "checking" ? "Checking AI service" : aiStatus === "ready" ? "Groq AI ready" : aiStatus === "missing-key" ? "Groq key required" : "Backend unavailable"}
         </div>
       </section>
 
@@ -178,7 +189,8 @@ function Assistant() {
               <div>
                 <strong>VivaMate AI Assistant</strong>
                 <span>
-                  <i /> Ready to help
+                  <i className={aiStatus !== "ready" ? "assistant-status-dot-offline" : ""} />
+                  {aiStatus === "checking" ? "Checking Groq connection" : aiStatus === "ready" ? "Connected to configured Groq model" : aiStatus === "missing-key" ? "Add GROQ_API_KEY to enable AI" : "Could not reach the VivaMate backend"}
                 </span>
               </div>
             </div>
@@ -187,6 +199,20 @@ function Assistant() {
               Learning Mode
             </span>
           </div>
+
+            {aiStatus === "missing-key" && (
+              <div className="assistant-config-note" role="status">
+                <strong>Finish AI setup</strong>
+                <span>Add your private Groq key to <code>backend/.env</code>, then restart the backend.</span>
+                <a href="https://console.groq.com/keys" target="_blank" rel="noreferrer">Get a Groq API key <ArrowRightIcon size={12} /></a>
+              </div>
+            )}
+            {aiStatus === "offline" && (
+              <div className="assistant-config-note" role="status">
+                <strong>VivaMate backend is unavailable</strong>
+                <span>Start the backend and make sure MongoDB connects. AI requests need both services.</span>
+              </div>
+            )}
 
           <div className="chat-messages">
             <div className="chat-date-divider">
@@ -211,7 +237,12 @@ function Assistant() {
                       : "ai-message"
                   }`}
                 >
-                  <p>{message.text}</p>
+                  {message.sender === "ai" ? <MarkdownMessage>{message.text}</MarkdownMessage> : <p className="chat-plain-text">{message.text}</p>}
+                  {message.retryText && (
+                    <button className="text-button assistant-retry-button" type="button" onClick={() => sendMessage(null, message.retryText)} disabled={isTyping}>
+                      Retry response
+                    </button>
+                  )}
                   <span>{message.time}</span>
                 </div>
               </div>
@@ -233,11 +264,17 @@ function Assistant() {
 
           <form className="chat-input-area" onSubmit={sendMessage}>
             <div className="chat-input-wrapper">
-              <input
-                type="text"
-                placeholder="Ask anything about your studies..."
+              <textarea
+                rows={1}
+                placeholder="Ask anything… (Enter to send, Shift+Enter for a new line)"
                 value={input}
                 onChange={(event) => setInput(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey) {
+                    event.preventDefault();
+                    sendMessage(event);
+                  }
+                }}
               />
 
               <button

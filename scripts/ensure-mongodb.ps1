@@ -8,16 +8,27 @@ $dataPath = Join-Path $projectRoot 'backend\data\mongodb'
 $logPath = Join-Path $projectRoot 'backend\data\mongodb.log'
 $tempPath = Join-Path $env:TEMP ('VivaMateAI-mongodb-' + [guid]::NewGuid().ToString('N'))
 
+function Test-MongoPort {
+    $client = [System.Net.Sockets.TcpClient]::new()
+    try {
+        $connect = $client.BeginConnect('127.0.0.1', 27017, $null, $null)
+        if (-not $connect.AsyncWaitHandle.WaitOne(1000)) { return $false }
+        $client.EndConnect($connect)
+        return $true
+    }
+    catch { return $false }
+    finally { $client.Dispose() }
+}
+
 try {
-    $mongoLine = Get-Content -LiteralPath $envFile | Where-Object { $_ -match '^MONGO_URI=' } | Select-Object -First 1
-    $mongoUri = $mongoLine -replace '^MONGO_URI=', ''
+    $mongoLine = Get-Content -LiteralPath $envFile | Where-Object { $_ -match '^(MONGODB_URI|MONGO_URI)=' } | Select-Object -First 1
+    $mongoUri = $mongoLine -replace '^(MONGODB_URI|MONGO_URI)=', ''
     if ($mongoUri -and $mongoUri -notmatch '^mongodb://(127\.0\.0\.1|localhost):27017(?:/|$)') {
-        Write-Host 'Using the configured remote MongoDB URI.'
+        Write-Host 'Using the configured remote MongoDB connection.'
         exit 0
     }
 
-    $listener = Get-NetTCPConnection -LocalPort 27017 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($listener) {
+    if (Test-MongoPort) {
         Write-Host 'MongoDB is already listening on port 27017.'
         exit 0
     }
@@ -56,7 +67,7 @@ try {
     $deadline = (Get-Date).AddSeconds(30)
     do {
         Start-Sleep -Milliseconds 500
-        $listener = Get-NetTCPConnection -LocalPort 27017 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+        $listener = Test-MongoPort
     } until ($listener -or (Get-Date) -ge $deadline)
     if (-not $listener) { throw "MongoDB did not start. See $logPath for details." }
 

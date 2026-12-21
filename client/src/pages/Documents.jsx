@@ -1,37 +1,21 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { useAuth } from "../hooks/useAuth";
+import { deleteDocument as removeDocument, getDocuments, saveDocument } from "../services/documentService";
 
 import {
   ArrowRightIcon,
   BookOpenIcon,
   CheckIcon,
+  FileIcon,
   PlusIcon,
   SearchIcon,
   SparkIcon,
-  TrendingIcon,
 } from "../components/Icons";
+import { deleteFlashcardDeck, generateFlashcards, generatePracticeSet, generateStudyMaterial, getFlashcardDecks, getSubjects, saveFlashcardDeck, saveQuizSet, updateFlashcardDeck } from "../services/studyService";
+import { extractDocumentText } from "../services/documentText";
 
 const STORAGE_KEY = "vivaMateDocuments";
-
-const DEMO_DOCUMENTS = [
-  {
-    id: "demo-1",
-    name: "Database Normalization.pdf",
-    subject: "Database Systems",
-    type: "PDF",
-    size: "2.40 MB",
-    status: "Ready",
-    uploadedAt: "Today",
-  },
-  {
-    id: "demo-2",
-    name: "Operating Systems Notes.pdf",
-    subject: "Operating Systems",
-    type: "PDF",
-    size: "1.80 MB",
-    status: "Ready",
-    uploadedAt: "Yesterday",
-  },
-];
 
 const DEFAULT_GENERATED_SET = {
   summary: "",
@@ -41,30 +25,26 @@ const DEFAULT_GENERATED_SET = {
   vivaQuestions: [],
 };
 
-const fileToDataUrl = (file) =>
-  new Promise((resolve, reject) => {
-    const reader = new FileReader();
-
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error("Failed to read the uploaded file."));
-    reader.readAsDataURL(file);
-  });
-
-const readStoredDocuments = () => {
+const readStoredDocuments = (storageKey) => {
   try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    return saved ? JSON.parse(saved) : DEMO_DOCUMENTS;
+    const saved = localStorage.getItem(storageKey);
+    return saved ? JSON.parse(saved) : [];
   } catch (error) {
     console.error("Error loading documents:", error);
-    return DEMO_DOCUMENTS;
+    return [];
   }
 };
 
-function Documents() {
+function Documents({ mode = "library" }) {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const { user } = useAuth();
+  const storageKey = `${STORAGE_KEY}:${user?.id || "guest"}`;
+  const preferencesKey = `vivaMatePreferences:${user?.id || "guest"}`;
   const fileInputRef = useRef(null);
   const studyFileInputRef = useRef(null);
 
-  const [documents, setDocuments] = useState(() => readStoredDocuments());
+  const [documents, setDocuments] = useState(() => readStoredDocuments(storageKey));
 
   const [search, setSearch] = useState("");
   const [subjectFilter, setSubjectFilter] = useState("All");
@@ -80,19 +60,68 @@ function Documents() {
   const [studyTopic, setStudyTopic] = useState("");
   const [studyContent, setStudyContent] = useState("");
   const [studyFile, setStudyFile] = useState(null);
+  const [selectedStudioDocumentId, setSelectedStudioDocumentId] = useState(() => searchParams.get("documentId") || "");
+  const [isProcessingDocument, setIsProcessingDocument] = useState(false);
+  const [studioSummary, setStudioSummary] = useState("");
+  const [studioQuizSet, setStudioQuizSet] = useState(null);
+  const [studioNotice, setStudioNotice] = useState("");
   const [difficulty, setDifficulty] = useState("Intermediate");
-  const [language, setLanguage] = useState("English");
+  const [language, setLanguage] = useState(() => {
+    try { return JSON.parse(localStorage.getItem(preferencesKey) || "{}").language || "English"; }
+    catch { return "English"; }
+  });
   const [activeTab, setActiveTab] = useState("summary");
   const [isGenerating, setIsGenerating] = useState(false);
   const [generationError, setGenerationError] = useState("");
   const [generatedStudy, setGeneratedStudy] = useState(DEFAULT_GENERATED_SET);
+  const [savedDecks, setSavedDecks] = useState([]);
+  const [availableSubjects, setAvailableSubjects] = useState([]);
+  const [selectedDeckId, setSelectedDeckId] = useState(null);
+  const [flippedCard, setFlippedCard] = useState(null);
+  const [deckError, setDeckError] = useState("");
+  const [isSavingDeck, setIsSavingDeck] = useState(false);
+  const [editingCard, setEditingCard] = useState(null);
+  const [cardDraft, setCardDraft] = useState({ front: "", back: "" });
+  const [manualCard, setManualCard] = useState({ front: "", back: "" });
+
+  useEffect(() => {
+    let active = true;
+    if (!user?.id) return undefined;
+    getDocuments(user.id).then((entries) => {
+      if (!active) return;
+      setDocuments(entries);
+      setSelectedStudioDocumentId((current) => entries.some((entry) => entry.id === current) ? current : entries[0]?.id || "");
+      if (mode === "flashcards") {
+        const requestedDocument = entries.find((entry) => entry.id === searchParams.get("documentId")) || entries[0];
+        if (requestedDocument) {
+          setStudySubject(requestedDocument.subject || "Document study");
+          setStudyTopic(requestedDocument.title || requestedDocument.name.replace(/\.[^.]+$/, ""));
+          setStudyContent(requestedDocument.extractedText || "");
+        }
+      }
+    }).catch((loadError) => {
+      if (active) setError(loadError.message || "Saved documents could not be loaded.");
+    });
+    return () => { active = false; };
+  }, [user?.id, mode, searchParams]);
+
+  useEffect(() => {
+    let active = true;
+    getFlashcardDecks()
+      .then((decks) => active && setSavedDecks(decks))
+      .catch((loadError) => active && setDeckError(loadError.message));
+    getSubjects()
+      .then((subjects) => active && setAvailableSubjects(subjects))
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   const saveDocuments = (updatedDocuments) => {
     setDocuments(updatedDocuments);
 
     localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify(updatedDocuments)
+      storageKey,
+      JSON.stringify(updatedDocuments.map(({ id, name, subject, type, size, status, uploadedAt, mimeType }) => ({ id, name, subject, type, size, status, uploadedAt, mimeType })))
     );
   };
 
@@ -101,8 +130,8 @@ function Documents() {
       .map((document) => document.subject)
       .filter(Boolean);
 
-    return ["Database Systems", "Operating Systems", "Software Engineering", ...new Set(uniqueSubjects)];
-  }, [documents]);
+    return [...new Set([...availableSubjects.map((item) => item.name), ...uniqueSubjects])];
+  }, [documents, availableSubjects]);
 
   const subjects = useMemo(() => {
     const uniqueSubjects = documents
@@ -131,6 +160,8 @@ function Documents() {
   const readyDocuments = documents.filter(
     (document) => document.status === "Ready"
   ).length;
+  const totalFlashcards = savedDecks.reduce((total, deck) => total + deck.cards.length, 0);
+  const reviewedFlashcards = savedDecks.reduce((total, deck) => total + deck.cards.filter((card) => card.status === "known").length, 0);
 
   const openModal = () => {
     setShowModal(true);
@@ -167,7 +198,6 @@ function Documents() {
       setError("Only PDF, DOCX, and TXT files are allowed.");
       return;
     }
-
     const maxSize = 10 * 1024 * 1024;
 
     if (file.size > maxSize) {
@@ -206,7 +236,7 @@ function Documents() {
     setIsUploading(true);
 
     try {
-      const fileData = await fileToDataUrl(selectedFile);
+      const extraction = await extractDocumentText(selectedFile);
       const extension = selectedFile.name
         .split(".")
         .pop()
@@ -225,10 +255,12 @@ function Documents() {
         ).toFixed(2)} MB`,
         status: "Ready",
         uploadedAt: "Just now",
-        fileData,
         mimeType: selectedFile.type || "application/octet-stream",
+        extractedText: extraction.text,
+        extractionTruncated: extraction.truncated,
+        fileBlob: selectedFile,
       };
-
+      await saveDocument(newDocument, user?.id);
       const nextDocuments = [newDocument, ...documents];
       saveDocuments(nextDocuments);
       closeModal();
@@ -239,7 +271,7 @@ function Documents() {
     }
   };
 
-  const handleDelete = (id) => {
+  const handleDelete = async (id) => {
     const documentToDelete = documents.find(
       (document) => document.id === id
     );
@@ -252,11 +284,13 @@ function Documents() {
 
     if (!confirmed) return;
 
-    const updatedDocuments = documents.filter(
-      (document) => document.id !== id
-    );
-
-    saveDocuments(updatedDocuments);
+    try {
+      await removeDocument(id, user?.id);
+      const updatedDocuments = documents.filter((document) => document.id !== id);
+      saveDocuments(updatedDocuments);
+    } catch (deleteError) {
+      setError(deleteError.message || "The document could not be deleted.");
+    }
   };
 
   const handleOpenDocument = (document) => {
@@ -277,111 +311,177 @@ function Documents() {
     if (!isValidType) {
       setGenerationError("Only PDF, DOCX, and TXT files are allowed for study generation.");
       setStudyFile(null);
+      setSelectedStudioDocumentId("");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setGenerationError("This file is larger than 10 MB. Choose a smaller document.");
+      setStudyFile(null);
+      setSelectedStudioDocumentId("");
       return;
     }
 
-    setStudyFile(file);
     setGenerationError("");
-
-    if (fileName.endsWith(".txt")) {
-      try {
-        const text = await file.text();
-        if (!studyContent.trim()) {
-          setStudyContent(text.slice(0, 2500));
-        }
-      } catch (error) {
-        console.error("Failed to read uploaded text file:", error);
-      }
+    setSelectedStudioDocumentId("");
+    setStudioSummary("");
+    setStudioQuizSet(null);
+    setGeneratedStudy(DEFAULT_GENERATED_SET);
+    setIsProcessingDocument(true);
+    try {
+      const extraction = await extractDocumentText(file);
+      if (extraction.text.trim().length < 30) throw new Error("This file did not contain enough readable text. Try a text-based PDF, DOCX, or TXT file.");
+      const extension = file.name.split(".").pop().toUpperCase();
+      const documentEntry = {
+        id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+        name: file.name,
+        title: file.name.replace(/\.[^.]+$/, ""),
+        subject: "Document study",
+        type: extension,
+        size: `${(file.size / (1024 * 1024)).toFixed(2)} MB`,
+        status: "Ready",
+        uploadedAt: "Just now",
+        mimeType: file.type || "application/octet-stream",
+        extractedText: extraction.text,
+        extractionTruncated: extraction.truncated,
+        fileBlob: file,
+      };
+      await saveDocument(documentEntry, user?.id);
+      const nextDocuments = [documentEntry, ...documents.filter((entry) => entry.id !== documentEntry.id)];
+      saveDocuments(nextDocuments);
+      setSelectedStudioDocumentId(documentEntry.id);
+      setStudyFile(file);
+      setStudyContent(extraction.text);
+      setStudioSummary("");
+      setStudioQuizSet(null);
+      setStudioNotice(extraction.truncated ? "Document saved. AI requests will use the first 12,000 characters." : "Document processed and ready.");
+    } catch (error) {
+      setStudyFile(null);
+      setGenerationError(error.message || "This document could not be read.");
+    } finally {
+      setIsProcessingDocument(false);
     }
   };
 
-  const buildGeneratedMaterial = (sourceText, topic, subjectName, level, languageChoice) => {
-    const cleanedText = sourceText
-      .replace(/\s+/g, " ")
-      .trim();
+  const selectedStudioDocument = documents.find((entry) => entry.id === selectedStudioDocumentId) || null;
+  const studioSourceText = selectedStudioDocument?.extractedText || "";
+  const studioSubject = selectedStudioDocument?.subject || "Document study";
+  const studioTopic = selectedStudioDocument?.title || selectedStudioDocument?.name?.replace(/\.[^.]+$/, "") || "Document review";
 
-    const sentences = cleanedText
-      .split(/[.!?]+/)
-      .map((sentence) => sentence.trim())
-      .filter(Boolean)
-      .slice(0, 5);
-
-    const keywordPool = cleanedText
-      .toLowerCase()
-      .replace(/[^a-z0-9\s]/g, " ")
-      .split(/\s+/)
-      .filter((word) => word.length > 4)
-      .filter((word, index, array) => array.indexOf(word) === index);
-
-    const fallbackTerms = ["core concept", "main idea", "important detail", "real-world example"];
-    const keyPoints = (sentences.length ? sentences : [
-      `${topic} is a key topic in ${subjectName}.`,
-      `Focus on the relationship between theory and practical application.`,
-      `Use examples or diagrams to strengthen your understanding.`
-    ]).map((sentence, index) => `${index + 1}. ${sentence}`);
-
-    const flashcards = (keywordPool.length ? keywordPool : ["structure", "process", "analysis", "summary"])
-      .slice(0, 4)
-      .map((term, index) => ({
-        front: `${term.charAt(0).toUpperCase() + term.slice(1)} ${index + 1}`,
-        back: `Explain this concept in the context of ${topic.toLowerCase() || subjectName.toLowerCase()}.`,
-      }));
-
-    const mcqs = [
-      {
-        question: `Which statement best reflects the central idea of ${topic || subjectName}?`,
-        options: [
-          `The topic focuses on ${keywordPool[0] || "core principles"} and practical application.`,
-          `The topic is unrelated to the subject content.`,
-          `Only memorization matters for this area.`,
-          `The topic should be ignored in revision.`,
-        ],
-        answer: `The topic focuses on ${keywordPool[0] || "core principles"} and practical application.`,
-      },
-      {
-        question: `What is the best method to revise ${topic || subjectName} at a ${level.toLowerCase()} level?`,
-        options: [
-          "Break the topic into small concepts and explain them aloud.",
-          "Skip examples and memorize one page only.",
-          "Study only the final answer without the process.",
-          "Avoid active recall and self-testing.",
-        ],
-        answer: "Break the topic into small concepts and explain them aloud.",
-      },
-      {
-        question: `Which learning strategy is most useful when preparing for a viva in ${subjectName}?`,
-        options: [
-          "Use examples, definitions, and compare-key ideas clearly.",
-          "Only repeat the assignment title.",
-          "Memorize random phrases without understanding.",
-          "Ignore practical examples.",
-        ],
-        answer: "Use examples, definitions, and compare-key ideas clearly.",
-      },
-    ];
-
-    const vivaQuestions = [
-      `Can you explain the main idea behind ${topic || subjectName} in simple terms?`,
-      `What are the most important differences between the core concepts in this topic?`,
-      `How would you apply the concept of ${topic || subjectName} to a real-world example?`,
-      `Which part of this topic would you revise first and why?`,
-    ];
-
-    const summary = `In ${languageChoice}, this study material for ${subjectName} focuses on ${topic || "the main topic"}. At a ${level.toLowerCase()} difficulty, the key idea is to understand the core concept, connect it to relevant examples, and be able to explain the process clearly during a viva or quiz.`;
-
-    return {
-      summary,
-      keyPoints: keyPoints.slice(0, 4),
-      flashcards: flashcards.slice(0, 4),
-      mcqs,
-      vivaQuestions,
-      evidence: fallbackTerms.slice(0, 2),
-    };
+  const validateStudioSource = () => {
+    if (!selectedStudioDocument) {
+      setGenerationError("Upload a document or select one from your library first.");
+      return false;
+    }
+    if (studioSourceText.trim().length < 30) {
+      setGenerationError("This document has no usable extracted text. Re-upload a readable PDF, DOCX, or TXT file.");
+      return false;
+    }
+    setGenerationError("");
+    return true;
   };
 
-  const handleGenerateStudyMaterial = (event) => {
-    event.preventDefault();
+  const runStudioSummary = async () => {
+    if (isGenerating || isProcessingDocument || !validateStudioSource()) return;
+    setIsGenerating(true);
+    setStudioNotice("");
+    setStudioSummary("");
+    setStudioQuizSet(null);
+    setGeneratedStudy(DEFAULT_GENERATED_SET);
+    setActiveTab("summary");
+    try {
+      const result = await generateStudyMaterial({
+        subject: studioSubject,
+        topic: studioTopic,
+        level: "Intermediate",
+        language,
+        focus: "Document summary",
+        materialType: "summary",
+        content: studioSourceText.slice(0, 12000),
+      });
+      setStudioSummary(result.summary);
+      setGeneratedStudy({ ...DEFAULT_GENERATED_SET, summary: result.summary });
+    } catch (requestError) {
+      setGenerationError(requestError.message || "Summary generation failed. Please try again.");
+    } finally {
+      setIsGenerating(false);
+    }
+  };
 
+  const runStudioMcqs = async () => {
+    if (isGenerating || isProcessingDocument || !validateStudioSource()) return;
+    setIsGenerating(true);
+    setStudioNotice("");
+    setStudioSummary("");
+    setStudioQuizSet(null);
+    setGeneratedStudy(DEFAULT_GENERATED_SET);
+    setActiveTab("mcqs");
+    try {
+      const generated = await generatePracticeSet({
+        subject: studioSubject,
+        topic: studioTopic,
+        difficulty: "Medium",
+        questionCount: 5,
+        language,
+        content: studioSourceText.slice(0, 12000),
+      });
+      const saved = await saveQuizSet({ ...generated, sourceDocumentName: selectedStudioDocument.name });
+      setStudioQuizSet(saved);
+      setGeneratedStudy({
+        ...DEFAULT_GENERATED_SET,
+        mcqs: saved.questions.map((item) => ({ question: item.question, options: item.mcq, answer: item.correctMcq, explanation: item.explanation })),
+      });
+      setStudioNotice("MCQs were generated from this document and saved to Quiz Center.");
+    } catch (requestError) {
+      setGenerationError(requestError.message || "MCQ generation failed. Please try again.");
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const startStudioQuiz = async () => {
+    if (isGenerating || isProcessingDocument || !validateStudioSource()) return;
+    if (studioQuizSet) {
+      navigate(`/quizzes?set=${encodeURIComponent(studioQuizSet.id)}&start=1`);
+      return;
+    }
+    setIsGenerating(true);
+    setStudioNotice("");
+    setStudioSummary("");
+    setStudioQuizSet(null);
+    setGeneratedStudy(DEFAULT_GENERATED_SET);
+    setActiveTab("quiz");
+    try {
+      const generated = await generatePracticeSet({
+        subject: studioSubject,
+        topic: studioTopic,
+        difficulty: "Medium",
+        questionCount: 5,
+        language,
+        content: studioSourceText.slice(0, 12000),
+      });
+      const saved = await saveQuizSet({ ...generated, sourceDocumentName: selectedStudioDocument.name });
+      navigate(`/quizzes?set=${encodeURIComponent(saved.id)}&start=1`);
+    } catch (requestError) {
+      setGenerationError(requestError.message || "The quiz could not be started. Please try again.");
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const saveStudioSummary = () => {
+    if (!studioSummary || !user?.id) return;
+    const key = `vivaMateSavedSummaries:${user.id}`;
+    try {
+      const saved = JSON.parse(localStorage.getItem(key) || "[]");
+      const next = [{ id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()), documentName: selectedStudioDocument?.name || "Study document", summary: studioSummary, savedAt: new Date().toISOString() }, ...saved].slice(0, 50);
+      localStorage.setItem(key, JSON.stringify(next));
+      setStudioNotice("Summary saved on this device.");
+    } catch {
+      setGenerationError("The summary could not be saved in this browser.");
+    }
+  };
+
+  const handleGenerateStudyMaterial = async (materialType) => {
     if (!studySubject.trim()) {
       setGenerationError("Please select or enter a subject.");
       return;
@@ -392,29 +492,127 @@ function Documents() {
       return;
     }
 
-    const sourceText = studyContent.trim() || (studyFile ? studyFile.name : "");
+    const sourceText = studyContent.trim();
 
-    if (!sourceText) {
-      setGenerationError("Please paste notes or upload a document before generating study material.");
+    if (sourceText.length < 30) {
+      setGenerationError("Paste at least 30 characters of notes or upload a readable PDF, DOCX, or TXT document.");
       return;
     }
 
     setGenerationError("");
+    setActiveTab(materialType);
     setIsGenerating(true);
-
-    setTimeout(() => {
-      const generated = buildGeneratedMaterial(
-        sourceText,
-        studyTopic,
-        studySubject,
-        difficulty,
-        language
-      );
-
-      setGeneratedStudy(generated);
-      setActiveTab("summary");
+    try {
+      let focus = "General study";
+      try { focus = JSON.parse(localStorage.getItem(preferencesKey) || "{}").studyFocus || focus; } catch { /* Use the general study default. */ }
+      const generated = await generateStudyMaterial({
+        subject: studySubject,
+        topic: studyTopic,
+        level: difficulty,
+        language,
+        focus,
+        content: sourceText,
+        materialType,
+      });
+      setGeneratedStudy({ ...DEFAULT_GENERATED_SET, ...generated });
+      setActiveTab(materialType);
+    } catch (error) {
+      setGenerationError(error.message || "Study material could not be generated.");
+    } finally {
       setIsGenerating(false);
-    }, 700);
+    }
+  };
+
+  const handleGenerateTopicCards = async () => {
+    if (!studySubject.trim() || !studyTopic.trim()) {
+      setGenerationError("Choose a subject and enter a topic to generate flashcards.");
+      return;
+    }
+    setGenerationError("");
+    setIsGenerating(true);
+    try {
+      const flashcards = await generateFlashcards({ subject: studySubject, topic: studyTopic, language, count: 10, content: studyContent.trim().length >= 30 ? studyContent.trim() : undefined });
+      setGeneratedStudy((previous) => ({ ...previous, flashcards }));
+      setActiveTab("flashcards");
+    } catch (error) {
+      setGenerationError(error.message || "Flashcards could not be generated.");
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const handleSaveFlashcards = async () => {
+    if (!generatedStudy.flashcards.length) return;
+    setIsSavingDeck(true);
+    setDeckError("");
+    try {
+      const deck = await saveFlashcardDeck({
+        name: `${studyTopic || "Study"} Flashcards`,
+        subject: studySubject,
+        topic: studyTopic,
+        cards: generatedStudy.flashcards,
+      });
+      setSavedDecks((previous) => [deck, ...previous]);
+      setSelectedDeckId(deck.id);
+      setFlippedCard(null);
+    } catch (saveError) {
+      setDeckError(saveError.message);
+    } finally {
+      setIsSavingDeck(false);
+    }
+  };
+
+  const handleDeleteDeck = async (deckId) => {
+    try {
+      await deleteFlashcardDeck(deckId);
+      setSavedDecks((previous) => previous.filter((deck) => deck.id !== deckId));
+      if (selectedDeckId === deckId) setSelectedDeckId(null);
+      setFlippedCard(null);
+    } catch (deleteError) {
+      setDeckError(deleteError.message);
+    }
+  };
+
+  const persistDeck = async (deckId, cards) => {
+    setDeckError("");
+    try {
+      const updated = await updateFlashcardDeck(deckId, { cards });
+      setSavedDecks((previous) => previous.map((deck) => deck.id === updated.id ? updated : deck));
+      return true;
+    } catch (updateError) {
+      setDeckError(updateError.message);
+      return false;
+    }
+  };
+
+  const saveCardEdit = async (deck) => {
+    const cardIndex = Number(editingCard);
+    if (!cardDraft.front.trim() || !cardDraft.back.trim()) {
+      setDeckError("A flashcard needs both a front and a back.");
+      return;
+    }
+    const cards = deck.cards.map((card, index) => index === cardIndex ? { ...card, ...cardDraft } : card);
+    if (await persistDeck(deck.id, cards)) setEditingCard(null);
+  };
+
+  const addManualCard = async (deck) => {
+    if (!manualCard.front.trim() || !manualCard.back.trim()) {
+      setDeckError("Enter both sides of the new flashcard.");
+      return;
+    }
+    if (deck.cards.length >= 100) {
+      setDeckError("A deck can contain up to 100 cards.");
+      return;
+    }
+    if (await persistDeck(deck.id, [...deck.cards, { ...manualCard, status: "new" }])) setManualCard({ front: "", back: "" });
+  };
+
+  const removeDeckCard = async (deck, index) => {
+    if (deck.cards.length <= 1) {
+      setDeckError("Keep at least one card in a deck, or delete the entire deck.");
+      return;
+    }
+    await persistDeck(deck.id, deck.cards.filter((_, cardIndex) => cardIndex !== index));
   };
 
   const resetStudyWorkspace = () => {
@@ -438,101 +636,98 @@ function Documents() {
       <section className="documents-page-header">
         <div>
           <span className="documents-eyebrow">
-            YOUR STUDY LIBRARY
+            {mode === "studio" ? "DOCUMENT-BASED LEARNING" : mode === "flashcards" ? "MY FLASHCARDS" : "YOUR STUDY LIBRARY"}
           </span>
 
-          <h1>My Documents</h1>
+          <h1>{mode === "studio" ? "AI Study Studio" : mode === "flashcards" ? "Remember more. Learn smarter." : "My Documents"}</h1>
 
           <p>
-            Upload your study material and turn it into
-            simple summaries, questions, quizzes, and
-            viva practice.
+            {mode === "studio"
+              ? "Turn your study documents into useful learning material."
+              : mode === "flashcards"
+                ? "Create focused decks, review what you know, and keep every card in your account."
+                : "Manage your study materials in one place. Upload a document to preview it and open its workspace."}
           </p>
         </div>
 
-        <button
-          className="documents-primary-button"
-          onClick={openModal}
-        >
-          <span><PlusIcon size={14} /></span>
-          Upload Document
-        </button>
+        {mode === "library" ? (
+          <button className="documents-primary-button" onClick={openModal}>
+            <span><PlusIcon size={14} /></span> Upload Document
+          </button>
+        ) : mode === "flashcards" ? (
+          <button className="documents-primary-button" onClick={() => document.getElementById("study-form")?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+            <span><PlusIcon size={14} /></span> Create Deck
+          </button>
+        ) : (
+          <button className="documents-secondary-button" onClick={() => navigate("/documents")}>
+            Choose a saved document
+          </button>
+        )}
       </section>
 
-      <section className="documents-hero">
-        <div className="documents-hero-content">
-          <div className="documents-hero-badge">
-            <SparkIcon size={12} /> AI STUDY WORKSPACE
-          </div>
+      {mode === "library" ? (
+        <section className="documents-stats-grid">
+          <div className="documents-stat-card"><div className="documents-stat-icon purple"><BookOpenIcon size={16} /></div><div><span>Total Documents</span><strong>{documents.length}</strong></div></div>
+          <div className="documents-stat-card"><div className="documents-stat-icon blue"><SparkIcon size={16} /></div><div><span>Ready for Learning</span><strong>{readyDocuments}</strong></div></div>
+          <div className="documents-stat-card"><div className="documents-stat-icon green"><CheckIcon size={16} /></div><div><span>Subjects Covered</span><strong>{Math.max(subjects.length - 1, 0)}</strong></div></div>
+        </section>
+      ) : mode === "flashcards" ? (
+        <section className="documents-stats-grid flashcard-summary-stats">
+          <div className="documents-stat-card"><div className="documents-stat-icon purple"><BookOpenIcon size={16} /></div><div><span>Saved decks</span><strong>{savedDecks.length}</strong></div></div>
+          <div className="documents-stat-card"><div className="documents-stat-icon blue"><SparkIcon size={16} /></div><div><span>Total cards</span><strong>{totalFlashcards}</strong></div></div>
+          <div className="documents-stat-card"><div className="documents-stat-icon green"><CheckIcon size={16} /></div><div><span>Cards reviewed</span><strong>{reviewedFlashcards}</strong></div></div>
+        </section>
+      ) : null}
 
-          <h2>
-            Your notes.
-            <br />
-            Your knowledge.
-            <br />
-            Your preparation.
-          </h2>
-
-          <p>
-            Upload lectures, assignments, or project
-            documents and prepare them for AI-powered
-            learning.
-          </p>
-        </div>
-
-        <div className="documents-hero-art">
-          <div className="documents-orbit documents-orbit-one" />
-          <div className="documents-orbit documents-orbit-two" />
-          <div className="documents-sparkle"><SparkIcon size={18} /></div>
-          <div className="documents-star"><TrendingIcon size={14} /></div>
-        </div>
-      </section>
-
-      <section className="documents-stats-grid">
-        <div className="documents-stat-card">
-          <div className="documents-stat-icon purple">
-            <BookOpenIcon size={16} />
-          </div>
-
-          <div>
-            <span>Total Documents</span>
-            <strong>{documents.length}</strong>
-          </div>
-        </div>
-
-        <div className="documents-stat-card">
-          <div className="documents-stat-icon blue">
-            <SparkIcon size={16} />
-          </div>
-
-          <div>
-            <span>Ready for Learning</span>
-            <strong>{readyDocuments}</strong>
-          </div>
-        </div>
-
-        <div className="documents-stat-card">
-          <div className="documents-stat-icon green">
-            <CheckIcon size={16} />
-          </div>
-
-          <div>
-            <span>Subjects Covered</span>
-            <strong>{Math.max(subjects.length - 1, 0)}</strong>
-          </div>
-        </div>
-      </section>
-
-      <section className="study-workspace-panel">
+      {mode !== "library" && <section className="study-workspace-panel" id="study-form">
         <div className="study-workspace-header">
           <div>
-            <span className="documents-eyebrow">AI GENERATOR</span>
-            <h2>Generate Study Material</h2>
+            <span className="documents-eyebrow">{mode === "flashcards" ? "FLASHCARD BUILDER" : "DOCUMENT BASED LEARNING"}</span>
+            <h2>{mode === "flashcards" ? "Create a focused deck" : "Choose a document and get started"}</h2>
           </div>
         </div>
 
         <div className="study-workspace-grid">
-          <form className="study-form" onSubmit={handleGenerateStudyMaterial}>
+          {mode === "studio" ? <div className="study-form studio-document-picker">
+            <div className="studio-picker-title"><span className="documents-eyebrow">YOUR SOURCE</span><h3>Upload or select a document</h3><p>We’ll use its extracted text as the source for each action.</p></div>
+            <div className="studio-document-actions">
+              <button type="button" className="documents-primary-button" onClick={() => studyFileInputRef.current?.click()} disabled={isProcessingDocument || isGenerating}>
+                <span><PlusIcon size={14} /></span>{isProcessingDocument ? "Processing document…" : "Upload Document"}
+              </button>
+              <label className="documents-form-field studio-existing-select" htmlFor="study-source-document">
+                <span>Select Existing Document</span>
+                <select id="study-source-document" value={selectedStudioDocumentId} onChange={(event) => {
+                  setSelectedStudioDocumentId(event.target.value);
+                  setStudioSummary(""); setStudioQuizSet(null); setGeneratedStudy(DEFAULT_GENERATED_SET); setGenerationError(""); setStudioNotice("");
+                }}>
+                  <option value="">Choose from your library</option>
+                  {documents.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                </select>
+              </label>
+            </div>
+            <input ref={studyFileInputRef} type="file" accept=".pdf,.docx,.txt" onChange={handleStudyFileChange} hidden />
+            <p className="studio-supported-types">Supported: PDF, DOCX, TXT · up to 10 MB</p>
+            {error && <div className="documents-form-error" role="alert"><span>!</span>{error}</div>}
+            {selectedStudioDocument ? <article className="studio-selected-document">
+              <div className="studio-file-badge">{selectedStudioDocument.type || selectedStudioDocument.name.split(".").pop()?.toUpperCase()}</div>
+              <div className="studio-selected-file-details"><strong>{selectedStudioDocument.name}</strong><span>{selectedStudioDocument.type || "Document"} · {selectedStudioDocument.size || "Saved document"}</span></div>
+              <span className={`studio-processing-status ${studioSourceText.length >= 30 ? "ready" : "needs-text"}`}>{studioSourceText.length >= 30 ? "Ready" : "Text unavailable"}</span>
+            </article> : <div className="studio-no-document"><div className="documents-empty-icon"><FileIcon size={18} /></div><strong>No document selected</strong><span>Upload a file or choose one from your library.</span></div>}
+            {isProcessingDocument && <div className="studio-processing-line" role="status"><span className="study-spinner" /> Extracting document text…</div>}
+            {generationError && <div className="documents-form-error" role="alert"><span>!</span>{generationError}</div>}
+            {studioNotice && <div className="studio-notice" role="status">{studioNotice}</div>}
+            <div className="studio-generation-actions">
+              <button type="button" className="documents-primary-button" onClick={runStudioSummary} disabled={isGenerating || isProcessingDocument || studioSourceText.length < 30}>
+                {isGenerating && activeTab === "summary" ? "Generating summary…" : "Generate Summary"}
+              </button>
+              <button type="button" className="documents-secondary-button studio-mcq-action" onClick={runStudioMcqs} disabled={isGenerating || isProcessingDocument || studioSourceText.length < 30}>
+                {isGenerating && activeTab === "mcqs" ? "Generating MCQs…" : "Generate MCQs"}
+              </button>
+              <button type="button" className="documents-secondary-button studio-start-action" onClick={startStudioQuiz} disabled={isGenerating || isProcessingDocument || studioSourceText.length < 30}>
+                {isGenerating && activeTab !== "summary" && activeTab !== "mcqs" ? "Preparing quiz…" : "Start Quiz"}
+              </button>
+            </div>
+          </div> : <div className="study-form">
             <div className="study-form-row two-col">
               <div className="documents-form-field">
                 <label htmlFor="study-subject">Subject</label>
@@ -597,6 +792,27 @@ function Documents() {
               </select>
             </div>
 
+            <div className="documents-form-field">
+              <label htmlFor="study-source-document">Use a saved document</label>
+              <select
+                id="study-source-document"
+                value={selectedStudioDocumentId}
+                onChange={(event) => {
+                  const document = documents.find((item) => item.id === event.target.value);
+                  if (!document) return;
+                  setSelectedStudioDocumentId(document.id);
+                  setStudyContent(document.extractedText || "");
+                  setStudyFile(null);
+                  setStudyTopic(document.name.replace(/\.[^.]+$/, ""));
+                  setStudySubject(document.subject || "");
+                  if (studyFileInputRef.current) studyFileInputRef.current.value = "";
+                }}
+              >
+                <option value="">Choose a saved document</option>
+                {documents.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+            </div>
+
             <div className="study-upload-row">
               <button
                 type="button"
@@ -622,7 +838,7 @@ function Documents() {
               </div>
             )}
 
-            <div className="documents-modal-actions">
+            <div className="study-form-actions">
               <button
                 type="button"
                 className="documents-cancel-button"
@@ -630,49 +846,77 @@ function Documents() {
               >
                 Clear
               </button>
-
               <button
-                type="submit"
-                className="documents-primary-button"
-                disabled={isGenerating}
+                type="button"
+                className="documents-secondary-button"
+                onClick={() => navigate(`/quizzes?subject=${encodeURIComponent(studySubject)}&topic=${encodeURIComponent(studyTopic)}`)}
+                disabled={!studySubject.trim() || !studyTopic.trim()}
               >
-                {isGenerating ? "Generating..." : "Generate Study Material"}
+                Continue in Quiz Center
               </button>
             </div>
-          </form>
-
-          <div className="study-output-panel">
-            <div className="study-tabs" role="tablist" aria-label="Study material tabs">
-              {[
-                { key: "summary", label: "Summary" },
-                { key: "keyPoints", label: "Key Points" },
-                { key: "mcqs", label: "MCQs" },
-                { key: "vivaQuestions", label: "Viva" },
-                { key: "flashcards", label: "Flashcards" },
-              ].map((tab) => (
-                <button
-                  key={tab.key}
-                  type="button"
-                  className={activeTab === tab.key ? "active" : ""}
-                  onClick={() => setActiveTab(tab.key)}
-                >
-                  {tab.label}
+            <div className="study-generation-actions" aria-label="Choose one AI output">
+              {mode === "flashcards" ? (
+                <button type="button" className="documents-primary-button" onClick={studyContent.trim().length >= 30 ? () => handleGenerateStudyMaterial("flashcards") : handleGenerateTopicCards} disabled={isGenerating}>
+                  {isGenerating ? "Generating…" : studyContent.trim().length >= 30 ? "Generate from notes" : "Generate from topic"}
+                </button>
+              ) : [
+                ["summary", "Generate Summary"],
+                ["keyPoints", "Generate Key Points"],
+                ["mcqs", "Generate MCQs"],
+                ["vivaQuestions", "Generate Viva Questions"],
+                ["flashcards", "Generate Flashcards"],
+              ].map(([type, label]) => (
+                <button key={type} type="button" className={activeTab === type && isGenerating ? "documents-primary-button" : "documents-secondary-button"} onClick={() => handleGenerateStudyMaterial(type)} disabled={isGenerating}>
+                  {isGenerating && activeTab === type ? "Generating…" : label}
                 </button>
               ))}
             </div>
+          </div>}
 
-            {isGenerating ? (
+          <div className="study-output-panel">
+            {mode === "studio" ? isGenerating ? (
               <div className="study-loading-state">
                 <div className="study-spinner" />
-                <p>Preparing your AI study material...</p>
+                <p>{activeTab === "mcqs" ? "Generating document based MCQs…" : activeTab === "summary" ? "Reading the selected document and preparing its summary…" : "Building your document quiz…"}</p>
               </div>
-            ) : generatedStudy.summary ? (
+            ) : studioSummary ? <div className="study-output-body studio-result-panel">
+              <div className="study-output-heading"><span className="documents-eyebrow">SUMMARY · {selectedStudioDocument?.name}</span><h3>Document Summary</h3></div>
+              <p className="studio-summary-text">{studioSummary}</p>
+              <div className="studio-result-actions">
+                <button type="button" className="documents-secondary-button" onClick={async () => {
+                  try { await navigator.clipboard.writeText(studioSummary); setStudioNotice("Summary copied to clipboard."); }
+                  catch { setGenerationError("Clipboard access is unavailable in this browser."); }
+                }}>Copy</button>
+                <button type="button" className="documents-secondary-button" onClick={saveStudioSummary}>Save Summary</button>
+              </div>
+            </div> : studioQuizSet && generatedStudy.mcqs.length ? <div className="study-output-body studio-result-panel">
+              <div className="study-output-heading"><span className="documents-eyebrow">SAVED TO QUIZ CENTER · {selectedStudioDocument?.name}</span><h3>Multiple Choice Questions</h3></div>
+              <div className="study-quiz-list">
+                {generatedStudy.mcqs.map((item, index) => <article className="study-quiz-item" key={`${studioQuizSet.id}-${index}`}>
+                  <strong>{index + 1}. {item.question}</strong>
+                  <ol type="A">{item.options.map((option, optionIndex) => <li key={`${optionIndex}-${option}`}>{option}</li>)}</ol>
+                  <p className="study-answer"><strong>Correct answer:</strong> {item.answer}</p>
+                  <p className="studio-mcq-explanation">{item.explanation}</p>
+                </article>)}
+              </div>
+              <div className="studio-result-actions"><button type="button" className="documents-secondary-button" onClick={() => navigate(`/quizzes?set=${encodeURIComponent(studioQuizSet.id)}`)}>Open in Quiz Center</button></div>
+            </div> : (
+              <div className="study-empty-state studio-empty-state">
+                <div className="documents-empty-icon"><SparkIcon size={18} /></div>
+                <h3>{selectedStudioDocument ? "Your study result will appear here" : "Start with a document"}</h3>
+                <p>{selectedStudioDocument ? "Choose Generate Summary, Generate MCQs, or Start Quiz. Each action uses only this document’s extracted text." : "Upload a PDF, DOCX, or TXT file, or select a document from your library."}</p>
+              </div>
+            ) : isGenerating ? (
+              <div className="study-loading-state">
+                <div className="study-spinner" />
+                <p>Preparing {activeTab === "keyPoints" ? "key points" : activeTab === "vivaQuestions" ? "viva questions" : activeTab}…</p>
+              </div>
+            ) : generatedStudy[activeTab] && (typeof generatedStudy[activeTab] !== "object" || generatedStudy[activeTab].length > 0) ? (
               <div className="study-output-body">
+                <div className="study-output-heading"><span className="documents-eyebrow">YOUR GENERATED RESULT</span><h3>{activeTab === "keyPoints" ? "Key Points" : activeTab === "mcqs" ? "Practice Questions" : activeTab === "vivaQuestions" ? "Viva Questions" : activeTab === "flashcards" ? "Flashcards" : "Study Summary"}</h3></div>
                 {activeTab === "summary" && (
-                  <div>
-                    <h3>Study Summary</h3>
-                    <p>{generatedStudy.summary}</p>
-                  </div>
+                  <p>{generatedStudy.summary}</p>
                 )}
 
                 {activeTab === "keyPoints" && (
@@ -718,14 +962,20 @@ function Documents() {
 
                 {activeTab === "flashcards" && (
                   <div>
-                    <h3>Flashcards</h3>
+                    <div className="documents-section-heading">
+                      <h3>Flashcards</h3>
+                      <button className="documents-primary-button" onClick={handleSaveFlashcards} disabled={isSavingDeck || !generatedStudy.flashcards.length}>
+                        {isSavingDeck ? "Saving…" : "Save deck"}
+                      </button>
+                    </div>
                     <div className="study-flashcard-grid">
                       {generatedStudy.flashcards.map((card, index) => (
                         <div className="study-flashcard" key={`${card.front}-${index}`}>
-                          <span>Front</span>
-                          <strong>{card.front}</strong>
-                          <span>Back</span>
-                          <p>{card.back}</p>
+                          <span>{flippedCard === `generated-${index}` ? "Back" : "Front"}</span>
+                          <strong>{flippedCard === `generated-${index}` ? card.back : card.front}</strong>
+                          <button className="text-button" type="button" onClick={() => setFlippedCard((active) => active === `generated-${index}` ? null : `generated-${index}`)}>
+                            {flippedCard === `generated-${index}` ? "Show front" : "Flip card"}
+                          </button>
                         </div>
                       ))}
                     </div>
@@ -735,16 +985,82 @@ function Documents() {
             ) : (
               <div className="study-empty-state">
                 <div className="documents-empty-icon"><SparkIcon size={18} /></div>
-                <h3>No AI output yet</h3>
-                <p>
-                  Fill the form on the left and generate a study summary, quiz set, viva prompts, and revision cards.
-                </p>
+                <h3>Choose one study action</h3>
+                <p>Add notes or choose a saved document, then request a summary, key points, quiz questions, viva prompts, or flashcards.</p>
               </div>
             )}
           </div>
         </div>
-      </section>
+      </section>}
 
+      {mode === "flashcards" && <section className="study-workspace-panel saved-decks-panel">
+        <div className="study-workspace-header">
+          <div>
+            <span className="documents-eyebrow">SAVED TO YOUR ACCOUNT</span>
+            <h2>Flashcard decks</h2>
+          </div>
+          <span>{savedDecks.length} saved</span>
+        </div>
+        {deckError && <div className="documents-form-error" role="alert"><span>!</span>{deckError}</div>}
+        {savedDecks.length ? (
+          <div className="saved-deck-list">
+            {savedDecks.map((deck) => (
+              <article className={`saved-deck-card ${selectedDeckId === deck.id ? "selected" : ""}`} key={deck.id}>
+                <div className="saved-deck-heading">
+                  <button type="button" className="saved-deck-select" onClick={() => { setSelectedDeckId(deck.id); setFlippedCard(null); }}>
+                    <strong>{deck.name}</strong>
+                    <span>{deck.subject} · {deck.cards.length} cards</span>
+                  </button>
+                  <button type="button" className="text-button" onClick={() => handleDeleteDeck(deck.id)}>Delete</button>
+                </div>
+                {selectedDeckId === deck.id && (
+                  <>
+                    <div className="study-flashcard-grid">
+                      {deck.cards.map((card, index) => {
+                        const cardId = `${deck.id}-${index}`;
+                        const isFlipped = flippedCard === cardId;
+                        return (
+                          <article className="saved-flashcard-item" key={cardId}>
+                            {editingCard === String(index) ? (
+                              <div className="saved-card-edit-form">
+                                <input aria-label="Card front" value={cardDraft.front} onChange={(event) => setCardDraft((previous) => ({ ...previous, front: event.target.value }))} />
+                                <textarea aria-label="Card back" rows={3} value={cardDraft.back} onChange={(event) => setCardDraft((previous) => ({ ...previous, back: event.target.value }))} />
+                                <button type="button" className="text-button" onClick={() => saveCardEdit(deck)}>Save changes</button>
+                              </div>
+                            ) : (
+                              <button type="button" className="study-flashcard saved-flashcard" onClick={() => setFlippedCard(isFlipped ? null : cardId)}>
+                                <span>{isFlipped ? "Back · tap to flip" : "Front · tap to flip"}</span>
+                                <strong>{isFlipped ? card.back : card.front}</strong>
+                              </button>
+                            )}
+                            <div className="saved-card-actions">
+                              <span>{card.status === "known" ? "Known" : card.status === "review" ? "Needs review" : "New"}</span>
+                              <button type="button" className="text-button" onClick={() => persistDeck(deck.id, deck.cards.map((item, cardIndex) => cardIndex === index ? { ...item, status: item.status === "known" ? "review" : "known" } : item))}>
+                                {card.status === "known" ? "Review again" : "Mark known"}
+                              </button>
+                              <button type="button" className="text-button" onClick={() => { setEditingCard(String(index)); setCardDraft({ front: card.front, back: card.back }); }}>Edit</button>
+                              <button type="button" className="text-button" onClick={() => removeDeckCard(deck, index)}>Remove</button>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                    <form className="manual-flashcard-form" onSubmit={(event) => { event.preventDefault(); addManualCard(deck); }}>
+                      <input placeholder="New card front" value={manualCard.front} onChange={(event) => setManualCard((previous) => ({ ...previous, front: event.target.value }))} />
+                      <textarea rows={2} placeholder="New card back" value={manualCard.back} onChange={(event) => setManualCard((previous) => ({ ...previous, back: event.target.value }))} />
+                      <button className="secondary-button" type="submit">Add flashcard</button>
+                    </form>
+                  </>
+                )}
+              </article>
+            ))}
+          </div>
+        ) : (
+          <div className="study-empty-state"><h3>No saved decks yet</h3><p>Generate flashcards from your notes and save a deck to your account.</p></div>
+        )}
+      </section>}
+
+      {mode === "library" && <>
       <section className="documents-toolbar">
         <div className="documents-search-box">
           <span><SearchIcon size={15} /></span>
@@ -1031,7 +1347,7 @@ function Documents() {
               <div>
                 <span className="documents-eyebrow">DOCUMENT DETAILS</span>
                 <h2 id="document-details-title">{selectedDocument.name}</h2>
-                <p>Use these details to set up a study session. Add the source notes in the workspace to generate materials.</p>
+                <p>Open the extracted text, ask grounded questions, or prepare study material from this document.</p>
               </div>
               <button className="documents-modal-close" onClick={() => setSelectedDocument(null)} aria-label="Close document details">×</button>
             </div>
@@ -1042,11 +1358,13 @@ function Documents() {
               <span>Added: {selectedDocument.uploadedAt}</span>
             </div>
             <div className="documents-modal-actions">
-              <button className="documents-primary-button" onClick={() => { setStudySubject(selectedDocument.subject); setStudyTopic(selectedDocument.name.replace(/\.[^.]+$/, "")); setStudyContent(""); setSelectedDocument(null); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Use as Study Topic</button>
+              <button className="documents-primary-button" onClick={() => navigate(`/study-studio?documentId=${encodeURIComponent(selectedDocument.id)}`)}>Open in AI Study Studio</button>
+              <button className="documents-secondary-button" onClick={() => navigate(`/documents/${selectedDocument.id}`)}>Open Document Workspace</button>
             </div>
           </div>
         </div>
       )}
+      </>}
     </div>
   );
 }

@@ -41,8 +41,8 @@ function Login() {
   const destination = location.state?.from || "/dashboard";
 
   useEffect(() => {
-    if (isAuthenticated) navigate("/dashboard", { replace: true });
-  }, [isAuthenticated, navigate]);
+    if (isAuthenticated && !isSubmitting) navigate("/dashboard", { replace: true });
+  }, [isAuthenticated, isSubmitting, navigate]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -182,7 +182,7 @@ function Login() {
         </div>
 
         <p className="auth-footer-text">
-          Local demo workspace &bull; VivaMate AI
+          Secure account access &bull; VivaMate AI
         </p>
       </div>
     </div>

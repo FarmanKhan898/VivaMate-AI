@@ -1,4 +1,5 @@
-import { useMemo } from "react";
+import { useEffect, useState } from "react";
+import { getQuizHistory } from "../services/studyService";
 
 import {
   CheckIcon,
@@ -7,12 +8,17 @@ import {
 } from "../components/Icons";
 
 function History() {
-  const history = useMemo(() => {
-    try {
-      return JSON.parse(localStorage.getItem("vivaMateHistory") || "[]");
-    } catch {
-      return [];
-    }
+  const [history, setHistory] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    getQuizHistory()
+      .then((items) => active && setHistory(items))
+      .catch((error) => active && setLoadError(error.message))
+      .finally(() => active && setIsLoading(false));
+    return () => { active = false; };
   }, []);
 
   const totalScore = history.length
@@ -80,7 +86,11 @@ function History() {
               <span>Score</span>
             </div>
 
-            {history.length === 0 ? (
+            {isLoading ? (
+              <div className="empty-state"><p>Loading your history…</p></div>
+            ) : loadError ? (
+              <div className="form-error" role="alert">Could not load quiz history: {loadError}</div>
+            ) : history.length === 0 ? (
               <div className="empty-state">
                 <div><TrendingIcon size={18} /></div>
                 <h3>No study history yet</h3>

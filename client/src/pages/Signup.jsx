@@ -61,8 +61,8 @@ function Signup() {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
-    if (isAuthenticated) navigate("/dashboard", { replace: true });
-  }, [isAuthenticated, navigate]);
+    if (isAuthenticated && !isSubmitting) navigate("/dashboard", { replace: true });
+  }, [isAuthenticated, isSubmitting, navigate]);
 
   const checks = {
     length: password.length >= 8,
@@ -97,7 +97,7 @@ function Signup() {
     try {
       setIsSubmitting(true);
       await signup({ name: cleanName, email: cleanEmail, password });
-      navigate("/dashboard", { replace: true });
+      navigate("/onboarding", { replace: true });
     } catch (err) {
       setError(err.message || "Signup failed. Please try again.");
     } finally {
@@ -294,7 +294,7 @@ function Signup() {
         </div>
 
         <p className="auth-footer-text">
-          Local demo workspace &bull; VivaMate AI
+          Secure account access &bull; VivaMate AI
         </p>
       </div>
     </div>

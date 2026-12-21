@@ -1,6 +1,7 @@
-import { useMemo } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { readStoredJSON } from "../utils/session";
+import { useAuth } from "../hooks/useAuth";
+import { getQuizHistory, getSubjects, getTasks } from "../services/studyService";
 
 import {
   ArrowRightIcon,
@@ -12,74 +13,41 @@ import {
 
 function Dashboard() {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const userName = user?.name || "Student";
+  const [tasks, setTasks] = useState([]);
+  const [history, setHistory] = useState([]);
+  const [subjects, setSubjects] = useState([]);
+  const [loadError, setLoadError] = useState("");
 
-  const userName =
-    localStorage.getItem("vivaMateUserName") || "Student";
-
-  const tasks = useMemo(() => {
-    const savedTasks = readStoredJSON("vivaMateTasks", null);
-    if (savedTasks) return savedTasks;
-
-    return [
-      {
-        id: 1,
-        title: "Data Structures Assignment",
-        course: "Data Structures",
-        due: "Tomorrow",
-        priority: "High",
-        completed: false,
-      },
-      {
-        id: 2,
-        title: "Operating Systems Quiz",
-        course: "Operating Systems",
-        due: "Friday",
-        priority: "Medium",
-        completed: false,
-      },
-      {
-        id: 3,
-        title: "Database Report",
-        course: "Database Systems",
-        due: "Next week",
-        priority: "Low",
-        completed: true,
-      },
-    ];
-  }, []);
-
-  const history = useMemo(() => {
-    try {
-      return readStoredJSON("vivaMateHistory", []);
-    } catch {
-      return [];
-    }
-  }, []);
-
-  const subjects = useMemo(() => {
-    try {
-      return readStoredJSON("vivaMateSubjects", []);
-    } catch {
-      return [];
-    }
-  }, []);
-
-  const generatedSets = useMemo(() => {
-    try {
-      return readStoredJSON("vivaMateGeneratedSets", []);
-    } catch {
-      return [];
-    }
+  useEffect(() => {
+    let active = true;
+    Promise.all([getTasks(), getQuizHistory(), getSubjects()])
+      .then(([savedTasks, savedHistory, savedSubjects]) => {
+        if (!active) return;
+        setTasks(savedTasks);
+        setHistory(savedHistory);
+        setSubjects(savedSubjects);
+      })
+      .catch((error) => active && setLoadError(error.message));
+    return () => { active = false; };
   }, []);
 
   const completedTasks = tasks.filter((task) => task.completed).length;
   const averageScore = history.length
     ? Math.round(history.reduce((total, item) => total + item.score, 0) / history.length)
     : 0;
-  const progress = Math.min(
-    100,
-    Math.round((completedTasks / Math.max(tasks.length, 1)) * 100)
-  );
+  const progress = tasks.length ? Math.round((completedTasks / tasks.length) * 100) : 0;
+  const activityDays = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date();
+    date.setDate(date.getDate() - (6 - index));
+    const dateKey = date.toLocaleDateString();
+    return {
+      label: date.toLocaleDateString(undefined, { weekday: "short" }),
+      count: history.filter((item) => new Date(item.date).toLocaleDateString() === dateKey).length,
+    };
+  });
+  const maxActivity = Math.max(...activityDays.map((day) => day.count), 1);
 
   return (
     <div className="dashboard-page">
@@ -117,20 +85,20 @@ function Dashboard() {
         <div className="stat-card">
           <div className="stat-card-top">
             <div className="stat-icon purple"><TrendingIcon size={17} /></div>
-            <span className="stat-change positive">+12.5%</span>
+            <span className="stat-change neutral">All time</span>
           </div>
-          <span className="stat-label">Study Hours</span>
-          <strong className="stat-value">{(generatedSets.length * 3.5 + 18).toFixed(1)}h</strong>
-          <p>This week</p>
+          <span className="stat-label">Practice Sessions</span>
+          <strong className="stat-value">{history.length}</strong>
+          <p>Saved quiz and viva attempts</p>
         </div>
 
         <div className="stat-card">
           <div className="stat-card-top">
             <div className="stat-icon blue"><CheckIcon size={17} /></div>
-            <span className="stat-change positive">+8.2%</span>
+            <span className="stat-change neutral">All time</span>
           </div>
           <span className="stat-label">Completed Tasks</span>
-          <strong className="stat-value">{completedTasks + Math.max(5, history.length)}</strong>
+          <strong className="stat-value">{completedTasks}</strong>
           <p>Across all courses</p>
         </div>
 
@@ -140,14 +108,14 @@ function Dashboard() {
             <span className="stat-change neutral">Active</span>
           </div>
           <span className="stat-label">Active Subjects</span>
-          <strong className="stat-value">{subjects.length || 5}</strong>
+          <strong className="stat-value">{subjects.length}</strong>
           <p>Currently enrolled</p>
         </div>
 
         <div className="stat-card">
           <div className="stat-card-top">
             <div className="stat-icon green"><SparkIcon size={17} /></div>
-            <span className="stat-change positive">{averageScore >= 75 ? 'Excellent' : 'Strong'}</span>
+            <span className="stat-change neutral">{history.length ? `${history.length} attempts` : "No attempts"}</span>
           </div>
           <span className="stat-label">Average Score</span>
           <strong className="stat-value">{averageScore}%</strong>
@@ -163,11 +131,7 @@ function Dashboard() {
               <h3>Weekly Activity</h3>
             </div>
 
-            <select defaultValue="This Week">
-              <option>This Week</option>
-              <option>This Month</option>
-              <option>This Year</option>
-            </select>
+            <span className="dashboard-period-label">Last 7 days</span>
           </div>
 
           <div className="chart-summary">
@@ -177,24 +141,17 @@ function Dashboard() {
             </div>
 
             <div className="chart-legend">
-              <span>
-                <i className="legend-dot purple-dot" />
-                Study hours
-              </span>
-              <span>
-                <i className="legend-dot gray-dot" />
-                Target
-              </span>
+              <span><i className="legend-dot purple-dot" />Practice sessions</span>
             </div>
           </div>
 
           <div className="activity-chart">
             <div className="chart-y-axis">
-              <span>8h</span>
-              <span>6h</span>
-              <span>4h</span>
-              <span>2h</span>
-              <span>0h</span>
+              <span>{maxActivity}</span>
+              <span>{Math.ceil(maxActivity * 0.75)}</span>
+              <span>{Math.ceil(maxActivity * 0.5)}</span>
+              <span>{Math.ceil(maxActivity * 0.25)}</span>
+              <span>0</span>
             </div>
 
             <div className="chart-area">
@@ -205,34 +162,12 @@ function Dashboard() {
               <div className="chart-grid-line line-five" />
 
               <div className="chart-bars">
-                <div className="bar-column">
-                  <div className="bar-value" style={{ height: "42%" }} />
-                  <span>Mon</span>
-                </div>
-                <div className="bar-column">
-                  <div className="bar-value" style={{ height: "68%" }} />
-                  <span>Tue</span>
-                </div>
-                <div className="bar-column">
-                  <div className="bar-value" style={{ height: "54%" }} />
-                  <span>Wed</span>
-                </div>
-                <div className="bar-column">
-                  <div className="bar-value" style={{ height: "82%" }} />
-                  <span>Thu</span>
-                </div>
-                <div className="bar-column">
-                  <div className="bar-value" style={{ height: "64%" }} />
-                  <span>Fri</span>
-                </div>
-                <div className="bar-column">
-                  <div className="bar-value" style={{ height: "35%" }} />
-                  <span>Sat</span>
-                </div>
-                <div className="bar-column">
-                  <div className="bar-value" style={{ height: "25%" }} />
-                  <span>Sun</span>
-                </div>
+                {activityDays.map((day, index) => (
+                  <div className="bar-column" key={`${day.label}-${index}`}>
+                    <div className="bar-value" title={`${day.count} sessions`} style={{ height: `${day.count ? Math.max(8, day.count / maxActivity * 100) : 2}%` }} />
+                    <span>{day.label}</span>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
@@ -257,8 +192,8 @@ function Dashboard() {
           <div className="goal-details">
             <div>
               <span className="goal-detail-dot purple-dot" />
-              <span>Generated sets</span>
-              <strong>{generatedSets.length}</strong>
+              <span>Completed tasks</span>
+              <strong>{completedTasks}</strong>
             </div>
             <div>
               <span className="goal-detail-dot blue-dot" />
@@ -281,7 +216,7 @@ function Dashboard() {
           <div className="panel-heading">
             <div>
               <span className="panel-eyebrow">STAY ORGANIZED</span>
-              <h3>Upcoming Tasks</h3>
+              <h3>To-Do & Reminders</h3>
             </div>
 
             <button
@@ -293,6 +228,7 @@ function Dashboard() {
           </div>
 
           <div className="dashboard-task-list">
+            {loadError && <div className="form-error" role="alert">Could not load dashboard data: {loadError}</div>}
             {tasks.slice(0, 3).map((task) => (
               <div className="dashboard-task-item" key={task.id}>
                 <div
@@ -317,6 +253,7 @@ function Dashboard() {
                 </span>
               </div>
             ))}
+            {!loadError && tasks.length === 0 && <p>No tasks yet. Add one to get started.</p>}
           </div>
         </div>
 
@@ -336,25 +273,19 @@ function Dashboard() {
           </div>
 
           <div className="recent-course-list">
-            {(subjects.length ? subjects : [
-              { id: 1, name: 'Database Normalization', description: 'AI practice set ready' },
-              { id: 2, name: 'Operating Systems', description: 'Current revision plan' },
-              { id: 3, name: 'Data Structures', description: 'Mock viva scheduled' },
-            ]).slice(0, 3).map((subject, index) => (
+            {subjects.slice(0, 3).map((subject, index) => (
               <div className="recent-course-item" key={subject.id || index}>
                 <div className={`course-color-icon ${index % 3 === 0 ? 'purple-bg' : index % 3 === 1 ? 'blue-bg' : 'orange-bg'}`}>
                   {subject.name.slice(0, 2).toUpperCase()}
                 </div>
                 <div className="recent-course-info">
                   <strong>{subject.name}</strong>
-                  <span>{subject.description}</span>
-                  <div className="small-progress">
-                    <span style={{ width: `${55 + index * 15}%` }} />
-                  </div>
+                  <span>{subject.description || "No description"}</span>
                 </div>
-                <strong className="course-percent">{55 + index * 15}%</strong>
+                <strong className="course-percent">{history.some((item) => item.subject === subject.name) ? "Practiced" : "New"}</strong>
               </div>
             ))}
+            {subjects.length === 0 && <p>No subjects yet. Add one to start.</p>}
           </div>
         </div>
       </section>

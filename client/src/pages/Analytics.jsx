@@ -1,4 +1,5 @@
-import { useMemo } from "react";
+import { useEffect, useState } from "react";
+import { getQuizHistory, getSubjects, getTasks } from "../services/studyService";
 
 import {
   BookOpenIcon,
@@ -8,37 +9,49 @@ import {
 } from "../components/Icons";
 
 function Analytics() {
-  const history = useMemo(() => {
-    try {
-      return JSON.parse(localStorage.getItem("vivaMateHistory") || "[]");
-    } catch {
-      return [];
-    }
-  }, []);
+  const [history, setHistory] = useState([]);
+  const [subjects, setSubjects] = useState([]);
+  const [tasks, setTasks] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
 
-  const subjects = useMemo(() => {
-    try {
-      return JSON.parse(localStorage.getItem("vivaMateSubjects") || "[]");
-    } catch {
-      return [];
-    }
+  useEffect(() => {
+    let active = true;
+    Promise.all([getQuizHistory(), getSubjects(), getTasks()])
+      .then(([savedHistory, savedSubjects, savedTasks]) => {
+        if (!active) return;
+        setHistory(savedHistory);
+        setSubjects(savedSubjects);
+        setTasks(savedTasks);
+      })
+      .catch((error) => active && setLoadError(error.message))
+      .finally(() => active && setIsLoading(false));
+    return () => { active = false; };
   }, []);
 
   const averageScore = history.length
     ? Math.round(history.reduce((sum, item) => sum + item.score, 0) / history.length)
     : 0;
 
-  const subjectProgress = subjects.length
-    ? subjects.map((item, index) => ({
-        name: item.name,
-        score: 60 + ((index * 11) % 35),
-      }))
-    : [
-        { name: "No subjects yet", score: 0 },
-      ];
-
-  const studyStreak = Math.max(3, history.length + 2);
-  const completionRate = Math.min(100, Math.max(30, averageScore + 15));
+  const subjectProgress = subjects.map((subject) => {
+    const attempts = history.filter((item) => item.subject === subject.name);
+    return {
+      name: subject.name,
+      score: attempts.length
+        ? Math.round(attempts.reduce((sum, item) => sum + item.score, 0) / attempts.length)
+        : null,
+    };
+  });
+  const completedTasks = tasks.filter((task) => task.completed).length;
+  const completionRate = tasks.length ? Math.round((completedTasks / tasks.length) * 100) : 0;
+  const activeDates = new Set(history.map((item) => new Date(item.date).toLocaleDateString("en-CA")));
+  let studyStreak = 0;
+  const cursor = new Date();
+  if (!activeDates.has(cursor.toLocaleDateString("en-CA"))) cursor.setDate(cursor.getDate() - 1);
+  while (activeDates.has(cursor.toLocaleDateString("en-CA"))) {
+    studyStreak += 1;
+    cursor.setDate(cursor.getDate() - 1);
+  }
 
   return (
     <div className="inner-page">
@@ -54,7 +67,7 @@ function Analytics() {
         <div className="stat-card">
           <div className="stat-card-top">
             <div className="stat-icon purple"><TrendingIcon size={17} /></div>
-            <span className="stat-change positive">Live</span>
+            <span className="stat-change neutral">{history.length} sessions</span>
           </div>
           <span className="stat-label">Average score</span>
           <strong className="stat-value">{averageScore}%</strong>
@@ -64,7 +77,7 @@ function Analytics() {
         <div className="stat-card">
           <div className="stat-card-top">
             <div className="stat-icon blue"><SparkIcon size={17} /></div>
-            <span className="stat-change positive">Strong</span>
+            <span className="stat-change neutral">{tasks.length} tasks</span>
           </div>
           <span className="stat-label">Completion</span>
           <strong className="stat-value">{completionRate.toFixed(0)}%</strong>
@@ -74,7 +87,7 @@ function Analytics() {
         <div className="stat-card">
           <div className="stat-card-top">
             <div className="stat-icon green"><CheckIcon size={17} /></div>
-            <span className="stat-change positive">Active</span>
+            <span className="stat-change neutral">Current</span>
           </div>
           <span className="stat-label">Study streak</span>
           <strong className="stat-value">{studyStreak} days</strong>
@@ -92,14 +105,16 @@ function Analytics() {
           </div>
 
           <div className="analytics-bars">
+            {!isLoading && loadError && <div className="form-error" role="alert">Could not load analytics: {loadError}</div>}
+            {!isLoading && subjectProgress.length === 0 && <p>No subjects to analyze yet.</p>}
             {subjectProgress.map((subject) => (
               <div key={subject.name} className="analytics-bar-row">
                 <div className="analytics-bar-labels">
                   <span>{subject.name}</span>
-                  <strong>{subject.score}%</strong>
+                  <strong>{subject.score === null ? "No attempts" : `${subject.score}%`}</strong>
                 </div>
                 <div className="analytics-track">
-                  <span style={{ width: `${subject.score}%` }} />
+                  <span style={{ width: `${subject.score ?? 0}%` }} />
                 </div>
               </div>
             ))}

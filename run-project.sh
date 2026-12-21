@@ -66,7 +66,7 @@ if [[ ! -f backend/.env ]]; then
   echo "Created backend/.env with a private JWT secret and local MongoDB URL."
 fi
 
-MONGO_URI="$(sed -n 's/^MONGO_URI=//p' backend/.env | sed -n '1p')"
+MONGO_URI="$(sed -n -e 's/^MONGODB_URI=//p' -e 's/^MONGO_URI=//p' backend/.env | sed -n '1p')"
 if [[ "$MONGO_URI" =~ ^mongodb://(127\.0\.0\.1|localhost):27017(/|$) ]]; then
   if ! "$NODE_CMD" -e 'const s=require("node:net").connect(27017,"127.0.0.1");s.on("connect",()=>{s.end();process.exit(0)});s.on("error",()=>process.exit(1))'; then
     echo "MongoDB is not listening locally on port 27017. Start MongoDB or set backend/.env MONGO_URI to MongoDB Atlas."

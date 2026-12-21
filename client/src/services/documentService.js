@@ -1,9 +1,10 @@
 const DB_NAME = "vivaMateDocuments";
 const STORE_NAME = "documents";
 
-function openDatabase() {
+function openDatabase(userId) {
+  if (!userId) return Promise.reject(new Error("A signed-in user is required to access documents."));
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1);
+    const request = indexedDB.open(`${DB_NAME}:${userId}`, 1);
 
     request.onupgradeneeded = (event) => {
       const database = event.target.result;
@@ -18,8 +19,8 @@ function openDatabase() {
   });
 }
 
-export async function getDocuments() {
-  const database = await openDatabase();
+export async function getDocuments(userId) {
+  const database = await openDatabase(userId);
 
   return new Promise((resolve, reject) => {
     const transaction = database.transaction(STORE_NAME, "readonly");
@@ -31,12 +32,12 @@ export async function getDocuments() {
   });
 }
 
-export async function getDocument(documentId) {
+export async function getDocument(documentId, userId) {
   if (!documentId) {
     return null;
   }
 
-  const database = await openDatabase();
+  const database = await openDatabase(userId);
 
   return new Promise((resolve, reject) => {
     const transaction = database.transaction(STORE_NAME, "readonly");
@@ -48,12 +49,12 @@ export async function getDocument(documentId) {
   });
 }
 
-export async function saveDocument(documentEntry) {
+export async function saveDocument(documentEntry, userId) {
   if (!documentEntry?.id) {
     throw new Error("A document id is required before saving.");
   }
 
-  const database = await openDatabase();
+  const database = await openDatabase(userId);
 
   return new Promise((resolve, reject) => {
     const transaction = database.transaction(STORE_NAME, "readwrite");
@@ -65,23 +66,23 @@ export async function saveDocument(documentEntry) {
   });
 }
 
-export async function updateDocument(documentId, updates) {
-  const documentEntry = await getDocument(documentId);
+export async function updateDocument(documentId, updates, userId) {
+  const documentEntry = await getDocument(documentId, userId);
 
   if (!documentEntry) {
     return null;
   }
 
   const nextDocument = { ...documentEntry, ...updates, updatedAt: new Date().toISOString() };
-  return saveDocument(nextDocument);
+  return saveDocument(nextDocument, userId);
 }
 
-export async function deleteDocument(documentId) {
+export async function deleteDocument(documentId, userId) {
   if (!documentId) {
     return false;
   }
 
-  const database = await openDatabase();
+  const database = await openDatabase(userId);
 
   return new Promise((resolve, reject) => {
     const transaction = database.transaction(STORE_NAME, "readwrite");
@@ -93,8 +94,8 @@ export async function deleteDocument(documentId) {
   });
 }
 
-export async function clearDocuments() {
-  const database = await openDatabase();
+export async function clearDocuments(userId) {
+  const database = await openDatabase(userId);
 
   return new Promise((resolve, reject) => {
     const transaction = database.transaction(STORE_NAME, "readwrite");

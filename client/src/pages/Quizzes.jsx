@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 
 import {
   ArrowRightIcon,
@@ -7,26 +8,59 @@ import {
   SparkIcon,
   TrendingIcon,
 } from "../components/Icons";
-import { evaluateAnswer } from "../utils/vivaData";
-import { readStoredJSON } from "../utils/session";
+import { evaluateVivaAnswer, generatePracticeSet, getQuizSets, saveQuizAttempt, saveQuizSet } from "../services/studyService";
+import { useAuth } from "../hooks/useAuth";
 
-function Quizzes() {
-  const [generatedSets, setGeneratedSets] = useState(() => {
-    try {
-      return readStoredJSON("vivaMateGeneratedSets", []);
-    } catch {
-      return [];
-    }
-  });
+function Quizzes({ mode = "quiz" }) {
+  const { user } = useAuth();
+  const [searchParams] = useSearchParams();
+  const [generatedSets, setGeneratedSets] = useState([]);
+  const [selectedSetId, setSelectedSetId] = useState(() => searchParams.get("set") || null);
+  const [generator, setGenerator] = useState({ subject: searchParams.get("subject") || "", topic: searchParams.get("topic") || "", difficulty: "Medium", questionCount: 5, language: "English" });
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [generatorError, setGeneratorError] = useState("");
 
-  const [selectedSetId, setSelectedSetId] = useState(() => {
+  useEffect(() => {
+    let active = true;
+    getQuizSets().then(async (sets) => {
+      if (!active) return;
+      if (!sets.length && user?.id) {
+        const setsKey = `vivaMateGeneratedSets:${user.id}`;
+        const latestKey = `vivaMateLatestSet:${user.id}`;
+        try {
+          const legacy = JSON.parse(localStorage.getItem(setsKey) || "[]");
+          const latest = JSON.parse(localStorage.getItem(latestKey) || "null");
+          const candidates = [...(Array.isArray(legacy) ? legacy : []), ...(latest ? [latest] : [])];
+          const unique = [...new Map(candidates.filter((item) => item?.subject && item?.topic && Array.isArray(item.questions)).map((item) => [item.id || `${item.subject}:${item.topic}:${item.createdAt}`, item])).values()];
+          for (const item of unique.slice(0, 50)) {
+            if (item.questions.length < 3 || item.questions.length > 15) continue;
+            const saved = await saveQuizSet(item);
+            sets.push(saved);
+          }
+          if (sets.length) { localStorage.removeItem(setsKey); localStorage.removeItem(latestKey); }
+        } catch (error) { setGeneratorError(`Saved browser quizzes could not all be migrated: ${error.message}`); }
+      }
+      if (active) {
+        setGeneratedSets(sets);
+        const requestedSetId = searchParams.get("set");
+        const requestedSet = sets.find((item) => item.id === requestedSetId);
+        setSelectedSetId(requestedSet?.id || sets[0]?.id || null);
+      }
+    })
+      .catch((error) => active && setGeneratorError(error.message || "Saved quiz sets could not be loaded."));
+    return () => { active = false; };
+  }, [user?.id, searchParams]);
+
+  const generateSet = async (event) => {
+    event.preventDefault(); setGeneratorError(""); setIsGenerating(true);
     try {
-      const latest = localStorage.getItem("vivaMateLatestSet");
-      return latest ? JSON.parse(latest).id : null;
-    } catch {
-      return null;
-    }
-  });
+      const generated = await generatePracticeSet(generator);
+      const saved = await saveQuizSet(generated);
+      setGeneratedSets((previous) => [saved, ...previous]);
+      setSelectedSetId(saved.id);
+    } catch (error) { setGeneratorError(error.message || "Quiz set could not be generated."); }
+    finally { setIsGenerating(false); }
+  };
 
   const [currentQuestion, setCurrentQuestion] = useState(0);
   const [selectedAnswer, setSelectedAnswer] = useState("");
@@ -34,52 +68,29 @@ function Quizzes() {
   const [sessionResults, setSessionResults] = useState([]);
   const [answerFeedback, setAnswerFeedback] = useState(null);
   const [quizFinished, setQuizFinished] = useState(false);
-  const [quizStarted, setQuizStarted] = useState(false);
-
-  useEffect(() => {
-    try {
-      const savedSets = JSON.parse(localStorage.getItem("vivaMateGeneratedSets") || "[]");
-      setGeneratedSets(savedSets);
-
-      const latest = localStorage.getItem("vivaMateLatestSet");
-      if (latest) {
-        setSelectedSetId(JSON.parse(latest).id);
-      }
-    } catch {
-      // Ignore storage parsing errors.
-    }
-  }, []);
+  const [quizStarted, setQuizStarted] = useState(() => searchParams.get("start") === "1");
+  const [isEvaluating, setIsEvaluating] = useState(false);
 
   const selectedSet = useMemo(
     () => generatedSets.find((set) => set.id === selectedSetId) || generatedSets[0] || null,
     [generatedSets, selectedSetId]
   );
 
-  const computeScore = (answersList = submittedAnswers) => {
-    if (!selectedSet) return 0;
-
-    const score = answersList.reduce((total, entry) => {
-      const question = selectedSet.questions[entry.questionIndex];
-      if (!question) return total;
-
-      return total + evaluateAnswer(question, entry.answer).score;
-    }, 0);
-
-    return Math.round(score / Math.max(answersList.length, 1));
+  const computeScore = (resultsList = sessionResults) => {
+    if (!resultsList.length) return 0;
+    return Math.round(resultsList.reduce((total, item) => total + item.score, 0) / resultsList.length);
   };
 
-  const saveHistory = (score) => {
-    const history = readStoredJSON("vivaMateHistory", []);
-    const entry = {
-      id: Date.now(),
-      date: new Date().toISOString(),
-      subject: selectedSet?.subject || "General Topic",
-      score,
-      activityType: "Mock Viva",
-    };
-
-    localStorage.setItem("vivaMateHistory", JSON.stringify([entry, ...history].slice(0, 8)));
-  };
+  const saveHistory = (score, answersList, resultsList) => saveQuizAttempt({
+    subject: selectedSet?.subject || "General Topic",
+    score,
+    activityType: "Mock Viva",
+    answers: answersList.map((entry, index) => ({
+      question: selectedSet.questions[entry.questionIndex]?.question || "",
+      answer: entry.answer,
+      score: resultsList[index]?.score || 0,
+    })),
+  });
 
   const summarizeFeedback = (results) => {
     if (!results.length) {
@@ -123,30 +134,51 @@ function Quizzes() {
     setSelectedSetId(set.id);
   };
 
-  const nextQuestion = () => {
-    if (!selectedAnswer.trim()) {
+  const nextQuestion = async () => {
+    const isLastQuestion = currentQuestion === (selectedSet?.questions?.length || 1) - 1;
+    if (answerFeedback) {
+      if (isLastQuestion) {
+        try {
+          await saveHistory(computeScore(), submittedAnswers, sessionResults);
+        } catch (error) {
+          window.alert(`Quiz completed, but its history could not be saved: ${error.message}`);
+        }
+        setQuizFinished(true);
+      } else {
+        setCurrentQuestion((previous) => previous + 1);
+        setSelectedAnswer("");
+        setAnswerFeedback(null);
+      }
+      return;
+    }
+    if (!selectedAnswer.trim() || isEvaluating) {
       window.alert("Please select or type an answer first.");
       return;
     }
+    setIsEvaluating(true);
+    try {
+      const current = selectedSet.questions[currentQuestion];
+      const options = current.options || current.mcq.map((text, index) => ({ id: `${index + 1}-${index + 1}`, text }));
+      const selectedOption = options.find((option) => option.text === selectedAnswer);
+      const isMultipleChoice = Boolean(selectedOption);
+      const isCorrect = isMultipleChoice && selectedOption.id === (current.correctOptionId || options.find((option) => option.text === current.correctMcq)?.id);
+      const evaluation = isMultipleChoice
+        ? {
+            score: isCorrect ? 100 : 0,
+            feedback: `${isCorrect ? "Correct." : `Incorrect. The correct answer is: ${current.correctMcq}.`} ${current.explanation || current.answer}`,
+          }
+        : await evaluateVivaAnswer(current.question, current.answer, selectedAnswer);
+      const nextAnswers = [...submittedAnswers, { questionIndex: currentQuestion, answer: selectedAnswer }];
+      const nextResults = [...sessionResults, { questionIndex: currentQuestion, score: evaluation.score, feedback: evaluation.feedback }];
 
-    const evaluation = evaluateAnswer(selectedSet.questions[currentQuestion], selectedAnswer);
-    const nextAnswers = [...submittedAnswers, { questionIndex: currentQuestion, answer: selectedAnswer }];
-    const nextResults = [...sessionResults, { questionIndex: currentQuestion, score: evaluation.score, feedback: evaluation.feedback }];
-    const isLastQuestion = currentQuestion === (selectedSet?.questions?.length || 1) - 1;
-
-    setAnswerFeedback(evaluation);
-    setSessionResults(nextResults);
-    setSubmittedAnswers(nextAnswers);
-
-    if (isLastQuestion) {
-      const score = computeScore(nextAnswers);
-      saveHistory(score);
-      setQuizFinished(true);
-      return;
+      setAnswerFeedback(evaluation);
+      setSessionResults(nextResults);
+      setSubmittedAnswers(nextAnswers);
+    } catch (error) {
+      window.alert(`Could not evaluate your answer: ${error.message}`);
+    } finally {
+      setIsEvaluating(false);
     }
-
-    setCurrentQuestion((previous) => previous + 1);
-    setSelectedAnswer("");
   };
 
   const resetQuiz = () => {
@@ -163,7 +195,7 @@ function Quizzes() {
     const question = selectedSet.questions[currentQuestion];
 
     if (quizFinished) {
-      const score = computeScore(submittedAnswers);
+      const score = computeScore(sessionResults);
       const feedbackSummary = summarizeFeedback(sessionResults);
 
       return (
@@ -207,6 +239,23 @@ function Quizzes() {
                 </div>
               </div>
             </div>
+
+            <section className="quiz-answer-review" aria-label="Answer review">
+              <h3>Review your answers</h3>
+              {sessionResults.map((result, index) => {
+                const questionIndex = result.questionIndex;
+                const prompt = selectedSet.questions[questionIndex];
+                return (
+                  <details className="quiz-answer-review-item" key={prompt.id || questionIndex}>
+                    <summary>Question {index + 1}: {result.score === 100 ? "Correct" : result.score === 0 ? "Review" : `${result.score}%`}</summary>
+                    <p><strong>Question:</strong> {prompt.question}</p>
+                    <p><strong>Your answer:</strong> {submittedAnswers[index]?.answer}</p>
+                    {prompt.correctMcq && <p><strong>Correct option:</strong> {prompt.correctMcq}</p>}
+                    <p><strong>Feedback:</strong> {result.feedback}</p>
+                  </details>
+                );
+              })}
+            </section>
 
             <div className="result-actions">
               <button className="primary-button" onClick={() => startQuiz(selectedSet)}>
@@ -257,20 +306,22 @@ function Quizzes() {
                 onChange={(event) => setSelectedAnswer(event.target.value)}
                 rows={6}
                 placeholder="Provide a strong viva answer in 2–4 sentences."
+                disabled={Boolean(answerFeedback)}
               />
             </label>
           </div>
 
           <div className="quiz-option-list">
-            {question.mcq.map((option) => (
+            {(question.options || question.mcq.map((text, index) => ({ id: `${index + 1}-${index + 1}`, text }))).map((option, index) => (
               <button
-                key={option}
+                key={option.id}
                 type="button"
-                className={`quiz-option ${selectedAnswer === option ? "selected" : ""}`}
-                onClick={() => setSelectedAnswer(option)}
+                className={`quiz-option ${selectedAnswer === option.text ? "selected" : ""}`}
+                onClick={() => setSelectedAnswer(option.text)}
+                disabled={Boolean(answerFeedback)}
               >
-                <span className="option-letter">{String.fromCharCode(65 + question.mcq.indexOf(option))}</span>
-                {option}
+                <span className="option-letter">{String.fromCharCode(65 + index)}</span>
+                {option.text}
               </button>
             ))}
           </div>
@@ -292,8 +343,8 @@ function Quizzes() {
 
           <div className="quiz-question-footer">
             <span>Use the model answer as guidance and include your own reasoning.</span>
-            <button className="primary-button" onClick={nextQuestion}>
-              {currentQuestion === selectedSet.questions.length - 1 ? "Finish Viva" : "Next Question"}
+            <button className="primary-button" onClick={nextQuestion} disabled={isEvaluating || (!answerFeedback && !selectedAnswer.trim())}>
+              {isEvaluating ? "Checking answer…" : !answerFeedback ? "Check Answer" : currentQuestion === selectedSet.questions.length - 1 ? "Finish Quiz" : "Next Question"}
               <span><ArrowRightIcon size={14} /></span>
             </button>
           </div>
@@ -306,20 +357,35 @@ function Quizzes() {
     <div className="inner-page">
       <section className="page-intro-row">
         <div>
-          <span className="page-eyebrow">PRACTICE CENTER</span>
-          <h2>Mock viva and quiz practice</h2>
-          <p>Generate AI-backed viva questions and train for interviews and oral exams.</p>
+          <span className="page-eyebrow">{mode === "viva" ? "VIVA PRACTICE" : "PRACTICE CENTER"}</span>
+          <h2>{mode === "viva" ? "Practice your spoken answers" : "Mock viva and quiz practice"}</h2>
+          <p>{mode === "viva" ? "Choose a saved set and work through focused viva questions with answer feedback." : "Generate and save AI-backed quiz sets, then practice viva answers."}</p>
         </div>
       </section>
 
-      <section className="quiz-feature-card">
+      {mode !== "viva" && <form id="quiz-builder" className="viva-generator-panel" onSubmit={generateSet}>
+        <div className="generator-heading"><div><span className="page-eyebrow">QUIZ BUILDER</span><h3>Generate a practice set</h3></div></div>
+        <div className="generator-grid">
+          <label>Subject<input required value={generator.subject} onChange={(event) => setGenerator((prev) => ({ ...prev, subject: event.target.value }))} placeholder="e.g. Biology" /></label>
+          <label>Topic<input required value={generator.topic} onChange={(event) => setGenerator((prev) => ({ ...prev, topic: event.target.value }))} placeholder="e.g. Cell division" /></label>
+          <label>Difficulty<select value={generator.difficulty} onChange={(event) => setGenerator((prev) => ({ ...prev, difficulty: event.target.value }))}><option>Easy</option><option>Medium</option><option>Hard</option></select></label>
+          <label>Questions<select value={generator.questionCount} onChange={(event) => setGenerator((prev) => ({ ...prev, questionCount: Number(event.target.value) }))}><option value={5}>5 questions</option><option value={10}>10 questions</option><option value={15}>15 questions</option></select></label>
+          <label>Language<select value={generator.language} onChange={(event) => setGenerator((prev) => ({ ...prev, language: event.target.value }))}><option>English</option><option>Simple English</option><option>Urdu</option><option>Roman Urdu</option></select></label>
+        </div>
+        {generatorError && <p role="alert" className="form-error">{generatorError}</p>}
+        <div className="generator-actions"><button type="submit" className="primary-button" disabled={isGenerating}>{isGenerating ? "Generating…" : "Generate and save set"}</button></div>
+      </form>}
+
+      {mode === "viva" && <div className="viva-center-link"><span>Need a new question set?</span><Link className="secondary-button" to="/quizzes#quiz-builder">Create it in Quiz Center</Link></div>}
+
+      {mode !== "viva" && <section className="quiz-feature-card">
         <div className="quiz-feature-content">
           <span className="quiz-feature-badge">AI POWERED</span>
           <h3>{selectedSet ? selectedSet.subject : "No practice set yet"}</h3>
           <p>
             {selectedSet
               ? `Practice ${selectedSet.questions.length} viva questions for ${selectedSet.topic}.`
-              : "Create a subject and generate questions from the Subjects page to begin."}
+              : "Create a practice set below to begin."}
           </p>
 
           <div className="quiz-feature-meta">
@@ -328,7 +394,7 @@ function Quizzes() {
             <span><SparkIcon size={12} /> {selectedSet ? selectedSet.language : "English"}</span>
           </div>
 
-          <button className="primary-button" onClick={() => startQuiz(selectedSet)} disabled={!selectedSet}>
+          <button className="primary-button" onClick={() => selectedSet ? startQuiz(selectedSet) : document.getElementById("quiz-builder")?.scrollIntoView({ behavior: "smooth" })}>
             {selectedSet ? "Start Mock Viva" : "Generate Practice Set"}
           </button>
         </div>
@@ -339,11 +405,11 @@ function Quizzes() {
           <span><TrendingIcon size={14} /></span>
           <span><SparkIcon size={14} /></span>
         </div>
-      </section>
+      </section>}
 
       <section className="quiz-section-heading">
         <span className="page-eyebrow">AVAILABLE SETS</span>
-        <h3>Recent practice material</h3>
+        <h3>{mode === "viva" ? "Choose a practice set" : "Recent practice material"}</h3>
       </section>
 
       <section className="quiz-cards-grid">
@@ -351,10 +417,11 @@ function Quizzes() {
           <div className="empty-state wide-empty">
             <div><SparkIcon size={18} /></div>
             <h3>No generated sets yet</h3>
-            <p>Go to the Subjects page and create your first viva set.</p>
+            <p>{mode === "viva" ? "Create a set in Quiz Center, then come back here to practice." : "Generate your first set above. Saved sets will appear here."}</p>
+            {mode === "viva" && <Link className="primary-button" to="/quizzes#quiz-builder">Open Quiz Center</Link>}
           </div>
         ) : (
-          generatedSets.slice(0, 3).map((set) => (
+          generatedSets.slice(0, mode === "viva" ? 50 : 3).map((set) => (
             <div className="practice-quiz-card" key={set.id}>
               <div className="practice-quiz-icon purple">{set.subject.slice(0, 2).toUpperCase()}</div>
               <h3>{set.subject}</h3>

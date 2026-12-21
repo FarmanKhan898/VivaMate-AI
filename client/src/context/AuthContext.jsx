@@ -1,34 +1,36 @@
 import {
-  createContext,
-  useContext,
   useEffect,
   useMemo,
+  useCallback,
   useState,
 } from "react";
 
 import { loginUser, signupUser } from "../services/authService";
-import { clearUserSession, getAuthState } from "../utils/storage";
-
-const AuthContext = createContext(null);
+import { clearUserSession, getAuthState, saveUserSession } from "../utils/storage";
+import AuthContext from "./authContextStore";
 
 export function AuthProvider({ children }) {
   const [session, setSession] = useState(() => getAuthState());
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
-    setSession(getAuthState());
-    setIsLoading(false);
+    const handleExpiredSession = () => {
+      clearUserSession();
+      setSession({ token: "", user: null, isAuthenticated: false });
+    };
+    window.addEventListener("vivamate:session-expired", handleExpiredSession);
+    return () => window.removeEventListener("vivamate:session-expired", handleExpiredSession);
   }, []);
 
-  const refreshSession = (nextSession) => {
+  const refreshSession = useCallback((nextSession) => {
     setSession({
       token: nextSession?.token ?? "",
       user: nextSession?.user ?? null,
       isAuthenticated: Boolean(nextSession?.token && nextSession?.user),
     });
-  };
+  }, []);
 
-  const login = async (credentials) => {
+  const login = useCallback(async (credentials) => {
     setIsLoading(true);
     try {
       const response = await loginUser(credentials);
@@ -37,9 +39,9 @@ export function AuthProvider({ children }) {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [refreshSession]);
 
-  const signup = async (payload) => {
+  const signup = useCallback(async (payload) => {
     setIsLoading(true);
     try {
       const response = await signupUser(payload);
@@ -48,31 +50,24 @@ export function AuthProvider({ children }) {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [refreshSession]);
 
-  const logout = () => {
+  const logout = useCallback(() => {
     clearUserSession();
     setSession({ token: "", user: null, isAuthenticated: false });
-  };
+  }, []);
 
-  const updateUser = (nextUser) => {
-    setSession((previous) => ({
-      ...previous,
-      user: nextUser,
-      isAuthenticated: Boolean(previous.token && nextUser),
-    }));
-  };
+  const updateUser = useCallback((nextUser) => {
+    setSession((previous) => {
+      const updated = saveUserSession({ token: previous.token, user: nextUser });
+      return { ...previous, ...updated };
+    });
+  }, []);
 
   const value = useMemo(
     () => ({ ...session, isLoading, login, signup, logout, updateUser }),
-    [session, isLoading]
+    [session, isLoading, login, signup, logout, updateUser]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
-}
-
-export function useAuth() {
-  const context = useContext(AuthContext);
-  if (!context) throw new Error("useAuth must be used within an AuthProvider");
-  return context;
 }

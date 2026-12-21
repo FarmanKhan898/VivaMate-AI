@@ -1,34 +1,40 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useAuth } from "../hooks/useAuth";
+import { apiRequest } from "../services/api";
 
 function Profile() {
   const navigate = useNavigate();
+  const { user, updateUser } = useAuth();
 
-  const [name, setName] = useState(
-    localStorage.getItem("vivaMateUserName") ||
-      "Muhammad Farman"
-  );
+  const [name, setName] = useState(user?.name || "");
 
-  const [email, setEmail] = useState(
-    localStorage.getItem("vivaMateUserEmail") ||
-      "student@vivamate.ai"
-  );
+  const [email, setEmail] = useState(user?.email || "");
 
-  const [university, setUniversity] = useState(
-    localStorage.getItem("vivaMateUniversity") ||
-      "University of Engineering and Technology"
-  );
+  const [university, setUniversity] = useState(user?.university || "");
 
-  const [program, setProgram] = useState(
-    localStorage.getItem("vivaMateProgram") ||
-      "Data Science"
-  );
+  const [program, setProgram] = useState(user?.program || "");
 
-  const [semester, setSemester] = useState(
-    localStorage.getItem("vivaMateSemester") || "4th Semester"
-  );
+  const [semester, setSemester] = useState(user?.semester || "1st Semester");
 
   const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    apiRequest("/profile")
+      .then(({ user: profile }) => {
+        if (!active) return;
+        updateUser(profile);
+        setName(profile.name || "");
+        setEmail(profile.email || "");
+        setUniversity(profile.university || "");
+        setProgram(profile.program || "");
+        setSemester(profile.semester || "1st Semester");
+      })
+      .catch((error) => active && setSaveError(error.message));
+    return () => { active = false; };
+  }, [updateUser]);
 
   const initials = name
     .split(" ")
@@ -37,20 +43,23 @@ function Profile() {
     .slice(0, 2)
     .toUpperCase();
 
-  const saveProfile = (event) => {
+  const saveProfile = async (event) => {
     event.preventDefault();
-
-    localStorage.setItem("vivaMateUserName", name);
-    localStorage.setItem("vivaMateUserEmail", email);
-    localStorage.setItem("vivaMateUniversity", university);
-    localStorage.setItem("vivaMateProgram", program);
-    localStorage.setItem("vivaMateSemester", semester);
-
-    setSaved(true);
-
-    setTimeout(() => {
-      setSaved(false);
-    }, 2500);
+    setSaved(false);
+    setSaveError("");
+    try {
+      const { user: profile } = await apiRequest("/profile", {
+        method: "PATCH",
+        body: { name, email, university, program, semester },
+      });
+      updateUser(profile);
+      setName(profile.name);
+      setEmail(profile.email);
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2500);
+    } catch (error) {
+      setSaveError(error.message);
+    }
   };
 
   return (
@@ -83,23 +92,6 @@ function Profile() {
 
             <div className="profile-overview-divider" />
 
-            <div className="profile-stat-row">
-              <div>
-                <strong>6</strong>
-                <span>Courses</span>
-              </div>
-
-              <div>
-                <strong>18</strong>
-                <span>Tasks Done</span>
-              </div>
-
-              <div>
-                <strong>12</strong>
-                <span>Day Streak</span>
-              </div>
-            </div>
-
             <button
               className="outline-full-button"
               onClick={() => navigate("/assistant")}
@@ -120,6 +112,8 @@ function Profile() {
               <span className="save-success">Saved successfully</span>
             )}
           </div>
+
+          {saveError && <div className="form-error" role="alert">{saveError}</div>}
 
           <form className="profile-form" onSubmit={saveProfile}>
             <div className="profile-form-grid">

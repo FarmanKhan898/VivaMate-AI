@@ -9,9 +9,7 @@ import {
 import {
   ArrowRightIcon,
   AssistantIcon,
-  BellIcon,
   BookOpenIcon,
-  CheckIcon,
   ChevronDownIcon,
   CoursesIcon,
   DashboardIcon,
@@ -27,6 +25,8 @@ import {
   TrendingIcon,
 } from "./Icons";
 import { useAuth } from "../hooks/useAuth";
+import { useTheme } from "../hooks/useTheme";
+import TaskReminderCenter from "./TaskReminderCenter";
 
 function Layout() {
   const navigate = useNavigate();
@@ -34,13 +34,12 @@ function Layout() {
   const { user, logout: signOut } = useAuth();
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [darkMode, setDarkMode] = useState(false);
   const [search, setSearch] = useState("");
-  const [showNotifications, setShowNotifications] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const { theme, setTheme } = useTheme();
 
-  const userName = user?.name || localStorage.getItem("vivaMateUserName") || "Muhammad Farman";
-  const userEmail = user?.email || localStorage.getItem("vivaMateUserEmail") || "student@vivamate.ai";
+  const userName = user?.name || localStorage.getItem("vivaMateUserName") || "Student";
+  const userEmail = user?.email || localStorage.getItem("vivaMateUserEmail") || "Signed in";
 
   const initials = userName
     .split(" ")
@@ -49,27 +48,13 @@ function Layout() {
     .slice(0, 2)
     .toUpperCase();
 
-  useEffect(() => {
-    const savedTheme = localStorage.getItem("vivaMateTheme");
-
-    if (savedTheme === "dark") {
-      setDarkMode(true);
-      document.body.classList.add("dark-theme");
-    }
-  }, []);
-
-  useEffect(() => {
+  const closeNavigationMenus = () => {
     setSidebarOpen(false);
-    setShowNotifications(false);
     setShowProfileMenu(false);
-  }, [location.pathname]);
+  };
 
   useEffect(() => {
     const handleOutsideClick = (event) => {
-      if (!event.target.closest(".notification-wrapper")) {
-        setShowNotifications(false);
-      }
-
       if (!event.target.closest(".profile-wrapper")) {
         setShowProfileMenu(false);
       }
@@ -83,17 +68,7 @@ function Layout() {
   }, []);
 
   const toggleTheme = () => {
-    const nextMode = !darkMode;
-
-    setDarkMode(nextMode);
-
-    if (nextMode) {
-      document.body.classList.add("dark-theme");
-      localStorage.setItem("vivaMateTheme", "dark");
-    } else {
-      document.body.classList.remove("dark-theme");
-      localStorage.setItem("vivaMateTheme", "light");
-    }
+    setTheme(theme === "dark" || theme === "night" ? "light" : "dark");
   };
 
   const logout = () => {
@@ -105,7 +80,6 @@ function Layout() {
 
     signOut();
     setShowProfileMenu(false);
-    setShowNotifications(false);
     navigate("/login", { replace: true });
   };
 
@@ -128,7 +102,10 @@ function Layout() {
       navigate("/documents");
     } else if (
       value.includes("task") ||
-      value.includes("assignment")
+      value.includes("assignment") ||
+      value.includes("to-do") ||
+      value.includes("todo") ||
+      value.includes("reminder")
     ) {
       navigate("/tasks");
     } else if (
@@ -185,7 +162,17 @@ function Layout() {
       icon: DocumentsIcon,
     },
     {
-      name: "My Tasks",
+      name: "AI Study Studio",
+      path: "/study-studio",
+      icon: AssistantIcon,
+    },
+    {
+      name: "Flashcards",
+      path: "/flashcards",
+      icon: BookOpenIcon,
+    },
+    {
+      name: "To-Do & Reminders",
       path: "/tasks",
       icon: TasksIcon,
     },
@@ -193,6 +180,11 @@ function Layout() {
       name: "Quizzes",
       path: "/quizzes",
       icon: QuizzesIcon,
+    },
+    {
+      name: "Viva Practice",
+      path: "/viva-practice",
+      icon: SparkIcon,
     },
     {
       name: "History",
@@ -229,8 +221,11 @@ function Layout() {
       "/dashboard": "Dashboard",
       "/courses": "My Courses",
       "/documents": "My Documents",
-      "/tasks": "My Tasks",
+      "/study-studio": "AI Study Studio",
+      "/flashcards": "Flashcards",
+      "/tasks": "To-Do & Reminders",
       "/quizzes": "Quizzes",
+      "/viva-practice": "Viva Practice",
       "/history": "History",
       "/analytics": "Analytics",
       "/assistant": "AI Assistant",
@@ -297,6 +292,7 @@ function Layout() {
               <NavLink
                 key={item.path}
                 to={item.path}
+                onClick={closeNavigationMenus}
                 className={({ isActive }) =>
                   `sidebar-nav-link ${isActive ? "active" : ""}`
                 }
@@ -318,6 +314,7 @@ function Layout() {
               <NavLink
                 key={item.path}
                 to={item.path}
+                onClick={closeNavigationMenus}
                 className={({ isActive }) =>
                   `sidebar-nav-link ${isActive ? "active" : ""}`
                 }
@@ -379,82 +376,19 @@ function Layout() {
                 type="text"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search anything..."
+              placeholder="Find a page..."
               />
-              <kbd>⌘ K</kbd>
             </form>
+
+            <TaskReminderCenter />
 
             <button
               className="topbar-action-button"
               onClick={toggleTheme}
               title="Toggle theme"
             >
-              {darkMode ? <SunIcon size={16} /> : <MoonIcon size={16} />}
+              {theme === "dark" || theme === "night" ? <SunIcon size={16} /> : <MoonIcon size={16} />}
             </button>
-
-            <div className="notification-wrapper">
-              <button
-                className="topbar-action-button notification-button"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  setShowNotifications((previous) => !previous);
-                  setShowProfileMenu(false);
-                }}
-                title="Notifications"
-              >
-                <BellIcon size={16} />
-                <i />
-              </button>
-
-              {showNotifications && (
-                <div className="dropdown notification-dropdown">
-                  <div className="dropdown-heading">
-                    <div>
-                      <strong>Notifications</strong>
-                      <span>3 recent updates</span>
-                    </div>
-                    <button
-                      onClick={() => setShowNotifications(false)}
-                    >
-                      Clear
-                    </button>
-                  </div>
-
-                  <div className="notification-row">
-                    <div className="notification-icon blue">
-                      <CheckIcon size={14} />
-                    </div>
-                    <div>
-                      <strong>Task completed</strong>
-                      <p>Your task was updated successfully.</p>
-                      <small>Just now</small>
-                    </div>
-                  </div>
-
-                  <div className="notification-row">
-                    <div className="notification-icon purple">
-                      <SparkIcon size={14} />
-                    </div>
-                    <div>
-                      <strong>AI Assistant ready</strong>
-                      <p>Ask questions and improve your learning.</p>
-                      <small>10 minutes ago</small>
-                    </div>
-                  </div>
-
-                  <div className="notification-row">
-                    <div className="notification-icon green">
-                      <TrendingIcon size={14} />
-                    </div>
-                    <div>
-                      <strong>Study reminder</strong>
-                      <p>Your planned study session is waiting.</p>
-                      <small>1 hour ago</small>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
 
             <div className="profile-wrapper">
               <button
@@ -462,7 +396,6 @@ function Layout() {
                 onClick={(event) => {
                   event.stopPropagation();
                   setShowProfileMenu((previous) => !previous);
-                  setShowNotifications(false);
                 }}
               >
                 <div className="topbar-avatar">{initials}</div>

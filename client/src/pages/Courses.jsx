@@ -1,27 +1,25 @@
 import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 
 import {
   ArrowRightIcon,
   PencilIcon,
   SearchIcon,
 } from "../components/Icons";
-import { generatePracticeSet, getStoredSubjects } from "../utils/vivaData";
+import { apiRequest } from "../services/api";
 
 const colorMap = ["purple", "blue", "orange", "green", "pink", "indigo"];
 
 function Courses() {
-  const [subjects, setSubjects] = useState(() => getStoredSubjects());
+  const navigate = useNavigate();
+  const [subjects, setSubjects] = useState([]);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("All");
-  const [selectedSubjectId, setSelectedSubjectId] = useState(() => getStoredSubjects()[0]?.id ?? null);
+  const [selectedSubjectId, setSelectedSubjectId] = useState(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
-  const [generator, setGenerator] = useState({
-    subject: "Database Normalization",
-    topic: "Database Normalization",
-    difficulty: "Medium",
-    language: "English",
-  });
   const [subjectForm, setSubjectForm] = useState({
     name: "",
     description: "",
@@ -29,8 +27,17 @@ function Courses() {
   });
 
   useEffect(() => {
-    localStorage.setItem("vivaMateSubjects", JSON.stringify(subjects));
-  }, [subjects]);
+    let active = true;
+    apiRequest("/subjects")
+      .then(({ subjects: savedSubjects = [] }) => {
+        if (!active) return;
+        setSubjects(savedSubjects);
+        setSelectedSubjectId(savedSubjects[0]?.id ?? null);
+      })
+      .catch((error) => active && setLoadError(error.message))
+      .finally(() => active && setIsLoading(false));
+    return () => { active = false; };
+  }, []);
 
   const filteredSubjects = useMemo(() => {
     return subjects.filter((subject) => {
@@ -60,7 +67,7 @@ function Courses() {
     setShowForm(false);
   };
 
-  const saveSubject = (event) => {
+  const saveSubject = async (event) => {
     event.preventDefault();
 
     if (!subjectForm.name.trim()) {
@@ -68,40 +75,38 @@ function Courses() {
       return;
     }
 
-    if (editingId) {
-      setSubjects((previous) =>
-        previous.map((subject) =>
-          subject.id === editingId
-            ? {
-                ...subject,
-                name: subjectForm.name.trim(),
-                description: subjectForm.description.trim() || "No description yet.",
-                level: subjectForm.level,
-              }
-            : subject
-        )
-      );
-    } else {
-      setSubjects((previous) => [
-        {
-          id: Date.now(),
-          name: subjectForm.name.trim(),
-          description: subjectForm.description.trim() || "No description yet.",
-          level: subjectForm.level,
-        },
-        ...previous,
-      ]);
+    const payload = {
+      name: subjectForm.name.trim(),
+      description: subjectForm.description.trim(),
+      level: subjectForm.level,
+    };
+    try {
+      const result = editingId
+        ? await apiRequest(`/subjects/${editingId}`, { method: "PATCH", body: payload })
+        : await apiRequest("/subjects", { method: "POST", body: payload });
+      const savedSubject = result.subject;
+      setSubjects((previous) => editingId
+        ? previous.map((subject) => subject.id === editingId ? savedSubject : subject)
+        : [savedSubject, ...previous]);
+      setSelectedSubjectId(savedSubject.id);
+      resetSubjectForm();
+    } catch (error) {
+      window.alert(error.message);
     }
-
-    resetSubjectForm();
   };
 
-  const deleteSubject = (id) => {
-    const shouldDelete = window.confirm("Delete this subject and its study content?");
+  const deleteSubject = async (id) => {
+    const shouldDelete = window.confirm("Delete this subject? Tasks, quiz sets, and flashcard decks are managed separately and will remain.");
 
     if (!shouldDelete) return;
 
-    setSubjects((previous) => previous.filter((subject) => subject.id !== id));
+    try {
+      await apiRequest(`/subjects/${id}`, { method: "DELETE" });
+      setSubjects((previous) => previous.filter((subject) => subject.id !== id));
+      if (selectedSubjectId === id) setSelectedSubjectId(null);
+    } catch (error) {
+      window.alert(error.message);
+    }
   };
 
   const openEditForm = (subject) => {
@@ -112,24 +117,6 @@ function Courses() {
       level: subject.level,
     });
     setShowForm(true);
-  };
-
-  const generateAIContent = () => {
-    if (!generator.subject.trim() || !generator.topic.trim()) {
-      window.alert("Please enter both a subject and topic to generate AI content.");
-      return;
-    }
-
-    const generated = generatePracticeSet(generator);
-    const savedSets = JSON.parse(localStorage.getItem("vivaMateGeneratedSets") || "[]");
-
-    localStorage.setItem(
-      "vivaMateGeneratedSets",
-      JSON.stringify([generated, ...savedSets].slice(0, 8))
-    );
-    localStorage.setItem("vivaMateLatestSet", JSON.stringify(generated));
-
-    window.alert("AI-generated viva content has been created successfully.");
   };
 
   return (
@@ -147,90 +134,7 @@ function Courses() {
         </button>
       </section>
 
-      <section className="viva-generator-panel">
-        <div className="generator-heading">
-          <div>
-            <span className="page-eyebrow">AI GENERATOR</span>
-            <h3>Create viva practice content</h3>
-          </div>
-        </div>
-
-        <div className="generator-grid">
-          <label>
-            Subject
-            <input
-              type="text"
-              value={generator.subject}
-              onChange={(event) =>
-                setGenerator((previous) => ({ ...previous, subject: event.target.value }))
-              }
-              placeholder="Database Normalization"
-            />
-          </label>
-
-          <label>
-            Topic
-            <input
-              type="text"
-              value={generator.topic}
-              onChange={(event) =>
-                setGenerator((previous) => ({ ...previous, topic: event.target.value }))
-              }
-              placeholder="Normalization forms"
-            />
-          </label>
-
-          <label>
-            Difficulty
-            <select
-              value={generator.difficulty}
-              onChange={(event) =>
-                setGenerator((previous) => ({ ...previous, difficulty: event.target.value }))
-              }
-            >
-              <option>Easy</option>
-              <option>Medium</option>
-              <option>Hard</option>
-            </select>
-          </label>
-
-          <label>
-            Language
-            <select
-              value={generator.language}
-              onChange={(event) =>
-                setGenerator((previous) => ({ ...previous, language: event.target.value }))
-              }
-            >
-              <option>English</option>
-              <option>Simple English</option>
-              <option>Urdu</option>
-              <option>Roman Urdu</option>
-            </select>
-          </label>
-        </div>
-
-        <div className="generator-actions">
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={() =>
-              setGenerator({
-                subject: "",
-                topic: "",
-                difficulty: "Medium",
-                language: "English",
-              })
-            }
-          >
-            Reset
-          </button>
-
-          <button type="button" className="primary-button" onClick={generateAIContent}>
-            Generate AI Questions
-          </button>
-        </div>
-      </section>
+      <section className="viva-generator-panel"><div className="generator-heading"><div><span className="page-eyebrow">PRACTICE</span><h3>Build and manage quizzes in one place</h3><p>Generated sets are saved to your account in Quiz Center.</p></div><button type="button" className="primary-button" onClick={() => navigate("/quizzes")}>Open Quiz Center</button></div></section>
 
       <section className="course-toolbar">
         <div className="page-search-box">
@@ -312,35 +216,14 @@ function Courses() {
               <p>{subject.description}</p>
 
               <div className="course-progress-header">
-                <span>Ready for viva prep</span>
-                <strong>AI</strong>
-              </div>
-
-              <div className="course-progress-bar">
-                <span style={{ width: "78%" }} />
+                <span>Practice material</span>
+                <strong>Groq</strong>
               </div>
 
               <div className="subject-actions">
                 <button
                   className="course-continue-button"
-                  onClick={() => {
-                    setSelectedSubjectId(subject.id);
-                    const nextGenerator = {
-                      subject: subject.name,
-                      topic: subject.name,
-                      difficulty: "Medium",
-                      language: "English",
-                    };
-                    setGenerator(nextGenerator);
-                    const generated = generatePracticeSet(nextGenerator);
-                    const savedSets = JSON.parse(localStorage.getItem("vivaMateGeneratedSets") || "[]");
-                    localStorage.setItem(
-                      "vivaMateGeneratedSets",
-                      JSON.stringify([generated, ...savedSets].slice(0, 8))
-                    );
-                    localStorage.setItem("vivaMateLatestSet", JSON.stringify(generated));
-                    window.alert("Practice set prepared for this subject.");
-                  }}
+                  onClick={() => navigate(`/quizzes?subject=${encodeURIComponent(subject.name)}&topic=${encodeURIComponent(subject.name)}`)}
                 >
                   Generate Questions
                   <span><ArrowRightIcon size={14} /></span>
@@ -360,7 +243,9 @@ function Courses() {
         ))}
       </section>
 
-      {filteredSubjects.length === 0 && (
+      {isLoading && <div className="empty-state"><p>Loading your subjects…</p></div>}
+      {loadError && <div className="form-error" role="alert">Could not load subjects: {loadError}</div>}
+      {!isLoading && filteredSubjects.length === 0 && !loadError && (
         <div className="empty-state">
           <div><SearchIcon size={18} /></div>
           <h3>No subjects found</h3>

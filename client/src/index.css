@@ -117,6 +117,34 @@ body.dark-theme {
   --vm-border-strong: rgba(148, 163, 255, 0.2);
 }
 
+body.night-theme {
+  --bg: #10131c;
+  --background: #10131c;
+  --surface: #171b26;
+  --surface-soft: #1c2230;
+  --surface-alt: #242b3a;
+  --text: #e5e8f1;
+  --text-soft: #b3bbca;
+  --text-secondary: #b3bbca;
+  --text-muted: #8791a3;
+  --border: rgba(180, 190, 218,  0.12);
+  --border-soft: #30384a;
+  --primary: #9292ed;
+  --primary-hover: #aaa9ff;
+  --primary-soft: rgba(135, 136, 225, 0.16);
+  --primary-lighter: rgba(135, 136, 225, 0.12);
+  --vm-bg: #10131c;
+  --vm-text: #e5e8f1;
+  --vm-text-soft: #b3bbca;
+  --vm-text-muted: #8791a3;
+  --vm-primary: #9292ed;
+  --vm-primary-strong: #aaa9ff;
+  --vm-primary-soft: rgba(135, 136, 225, 0.16);
+  --vm-primary-tint: rgba(135, 136, 225, 0.12);
+  --vm-border: rgba(180, 190, 218, 0.12);
+  --vm-border-strong: rgba(180, 190, 218, 0.2);
+}
+
 /* Base reset */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 

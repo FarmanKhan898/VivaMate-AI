@@ -1,82 +1,38 @@
 import { saveUserSession } from "../utils/storage";
 
-const MOCK_USERS_KEY = "vivaMateUsers";
-const DEMO_ACCOUNT = {
-  id: "demo-user",
-  name: "Demo Student",
-  email: "demo@vivamate.ai",
-  password: "DemoPass123",
-  university: "University of Management and Technology",
-  program: "Computer Science",
-  semester: "6th Semester",
-};
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "");
 
-function getUsers() {
+async function authRequest(path, payload) {
+  let response;
   try {
-    const rawUsers = JSON.parse(localStorage.getItem(MOCK_USERS_KEY) || "[]");
-    return Array.isArray(rawUsers) ? rawUsers : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveUsers(users) {
-  localStorage.setItem(MOCK_USERS_KEY, JSON.stringify(users));
-}
-
-export async function loginUser(credentials) {
-  await new Promise((resolve) => setTimeout(resolve, 600));
-
-  const users = getUsers();
-  const normalizedEmail = credentials.email?.trim().toLowerCase();
-  const normalizedPassword = credentials.password || "";
-
-  const user =
-    normalizedEmail === DEMO_ACCOUNT.email.toLowerCase() &&
-    normalizedPassword === DEMO_ACCOUNT.password
-      ? DEMO_ACCOUNT
-      : users.find(
-          (entry) =>
-            entry.email?.trim().toLowerCase() === normalizedEmail &&
-            entry.password === normalizedPassword
-        );
-
-  if (!user) {
-    throw new Error("Invalid email or password. Please try again.");
+    response = await fetch(`${API_BASE_URL}/auth/${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch (error) {
+    if (error.name === "TimeoutError") throw new Error("The sign-in service took too long. Please try again.");
+    throw new Error("Could not reach VivaMate. Check that the backend is running and try again.");
   }
 
-  const { password: _password, ...safeUser } = user;
-  const token = `vm_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-
-  const session = saveUserSession({ token, user: safeUser });
-  return { ...session, user: safeUser };
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.message || "Authentication failed. Please try again.");
+  if (!result.token || !result.user) throw new Error("The server returned an incomplete sign-in response.");
+  return saveUserSession(result);
 }
 
-export async function signupUser(payload) {
-  await new Promise((resolve) => setTimeout(resolve, 700));
+export function loginUser(credentials) {
+  return authRequest("login", {
+    email: credentials.email?.trim().toLowerCase(),
+    password: credentials.password,
+  });
+}
 
-  const users = getUsers();
-
-  if (users.find((entry) => entry.email === payload.email)) {
-    throw new Error("An account with this email already exists.");
-  }
-
-  const newUser = {
-    id: `user_${Date.now()}`,
-    name: payload.name,
-    email: payload.email,
+export function signupUser(payload) {
+  return authRequest("signup", {
+    name: payload.name?.trim(),
+    email: payload.email?.trim().toLowerCase(),
     password: payload.password,
-    university: "",
-    program: "",
-    semester: "1st Semester",
-    createdAt: new Date().toISOString(),
-  };
-
-  saveUsers([...users, newUser]);
-
-  const { password: _password, ...safeUser } = newUser;
-  const token = `vm_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-
-  const session = saveUserSession({ token, user: safeUser });
-  return { ...session, user: safeUser };
+  });
 }

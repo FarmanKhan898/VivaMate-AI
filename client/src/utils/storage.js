@@ -108,11 +108,17 @@ export function clearUserSession() {
 export function getAuthState() {
   const token = readStorage(STORAGE_KEYS.token, "");
   const user = getStoredUser();
-  const fallbackLoggedIn = readStorage(STORAGE_KEYS.isLoggedIn, "false") === "true";
+  let tokenIsValid = false;
+  try {
+    const payload = JSON.parse(atob(token.split(".")[1] || ""));
+    tokenIsValid = Number.isFinite(payload.exp) && payload.exp * 1000 > Date.now();
+  } catch {
+    tokenIsValid = false;
+  }
 
   return {
-    token,
-    user,
-    isAuthenticated: Boolean(token && user) || fallbackLoggedIn,
+    token: tokenIsValid ? token : "",
+    user: tokenIsValid ? user : null,
+    isAuthenticated: Boolean(tokenIsValid && user),
   };
 }

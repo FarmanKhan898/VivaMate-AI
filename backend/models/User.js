@@ -16,6 +16,9 @@ const userSchema = new mongoose.Schema(
       maxlength: 254,
       match: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
     },
+    university: { type: String, trim: true, maxlength: 160, default: '' },
+    program: { type: String, trim: true, maxlength: 160, default: '' },
+    semester: { type: String, trim: true, maxlength: 40, default: '' },
     password: {
       type: String,
       required: true,

@@ -1,19 +1,44 @@
 import { useState } from "react";
+import { useAuth } from "../hooks/useAuth";
+import { useTheme } from "../hooks/useTheme";
+
+const DEFAULT_PREFERENCES = { language: "English", studyFocus: "Viva preparation" };
+
+function readPreferences(key) {
+  try {
+    return { ...DEFAULT_PREFERENCES, ...JSON.parse(localStorage.getItem(key) || "{}") };
+  } catch {
+    return DEFAULT_PREFERENCES;
+  }
+}
 
 function Settings() {
-  const [theme, setTheme] = useState(localStorage.getItem("vivaMateTheme") || "light");
-  const [notifications, setNotifications] = useState(true);
-  const [language, setLanguage] = useState("English");
-  const [studyFocus, setStudyFocus] = useState("Viva preparation");
+  const { user } = useAuth();
+  const { theme, setTheme } = useTheme();
+  const preferencesKey = `vivaMatePreferences:${user?.id || "guest"}`;
+  const [preferences, setPreferences] = useState(() => readPreferences(preferencesKey));
+  const [saved, setSaved] = useState(false);
+
+  const updatePreference = (key, value) => {
+    setSaved(false);
+    setPreferences((current) => ({ ...current, [key]: value }));
+  };
 
   const saveSettings = (event) => {
     event.preventDefault();
-    localStorage.setItem("vivaMateTheme", theme);
-    if (theme === "dark") {
-      document.body.classList.add("dark-theme");
-    } else {
-      document.body.classList.remove("dark-theme");
+    try {
+      localStorage.setItem(preferencesKey, JSON.stringify(preferences));
+      setSaved(true);
+    } catch {
+      setSaved(false);
     }
+  };
+
+  const resetSettings = () => {
+    setTheme("system");
+    setPreferences(DEFAULT_PREFERENCES);
+    try { localStorage.removeItem(preferencesKey); } catch { /* Ignore blocked browser storage. */ }
+    setSaved(false);
   };
 
   return (
@@ -22,7 +47,7 @@ function Settings() {
         <div>
           <span className="page-eyebrow">ACCOUNT SETTINGS</span>
           <h2>Preferences</h2>
-          <p>Adjust the app to match your study style and workflow.</p>
+          <p>Choose the appearance and study defaults for this browser account.</p>
         </div>
       </section>
 
@@ -34,13 +59,14 @@ function Settings() {
               <select value={theme} onChange={(event) => setTheme(event.target.value)}>
                 <option value="light">Light</option>
                 <option value="dark">Dark</option>
-                <option value="system">System</option>
+                <option value="night">Night</option>
+                <option value="system">Use device setting</option>
               </select>
             </label>
 
             <label>
-              Language
-              <select value={language} onChange={(event) => setLanguage(event.target.value)}>
+              Preferred study language
+              <select value={preferences.language} onChange={(event) => updatePreference("language", event.target.value)}>
                 <option>English</option>
                 <option>Urdu</option>
                 <option>Hindi</option>
@@ -53,21 +79,10 @@ function Settings() {
 
           <div className="profile-preference-row">
             <div>
-              <strong>Notifications</strong>
-              <p>Stay updated on tasks, quizzes, and study reminders.</p>
+              <strong>Default study focus</strong>
+              <p>Used as a preference when preparing study material.</p>
             </div>
-            <label className="switch">
-              <input type="checkbox" checked={notifications} onChange={() => setNotifications((value) => !value)} />
-              <span />
-            </label>
-          </div>
-
-          <div className="profile-preference-row">
-            <div>
-              <strong>Study focus</strong>
-              <p>Keep the app aligned with your current preparation goal.</p>
-            </div>
-            <select value={studyFocus} onChange={(event) => setStudyFocus(event.target.value)}>
+            <select value={preferences.studyFocus} onChange={(event) => updatePreference("studyFocus", event.target.value)}>
               <option>Viva preparation</option>
               <option>Interview prep</option>
               <option>Project defense</option>
@@ -75,13 +90,11 @@ function Settings() {
             </select>
           </div>
 
+          {saved && <p className="settings-saved-message" role="status">Preferences saved on this device.</p>}
+
           <div className="profile-form-actions">
-            <button type="button" className="secondary-button" onClick={() => window.location.reload()}>
-              Reset
-            </button>
-            <button type="submit" className="primary-button">
-              Save Preferences
-            </button>
+            <button type="button" className="secondary-button" onClick={resetSettings}>Reset preferences</button>
+            <button type="submit" className="primary-button">Save Preferences</button>
           </div>
         </form>
       </section>
